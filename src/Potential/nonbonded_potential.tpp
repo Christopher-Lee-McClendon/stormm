@@ -135,16 +135,30 @@ double2 evaluateNonbondedEnergy(const NonbondedKit<Tcalc> nbk, const StaticExclu
                                                        nullptr);
                   }
                   const int ljt_j = cachj_ljidx[j];
-                  const Tcalc lja = nbk.lja_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  const Tcalc ljb = nbk.ljb_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  if (eval_vdw_force == EvaluateForce::YES) {
+                  const int ljt_ij = (ljt_j * nbk.n_lj_types) + ljt_i;
+                  const Tcalc lja = nbk.lja_coeff[ljt_ij];
+                  const Tcalc ljb = nbk.ljb_coeff[ljt_ij];
+                  const Tcalc ljc = nbk.ljc_coeff[ljt_ij];
+                  if (ljc < value_zero) {
+                    const Tcalc r2 = (dx * dx) + (dy * dy) + (dz * dz);
+                    const Tcalc r4 = r2 * r2;
+                    const Tcalc rsc6 = (r4 * r2) - ljc;
+                    const Tcalc inv_rsc6 = value_one / rsc6;
+                    vdw_contrib += ((lja * inv_rsc6) - ljb) * inv_rsc6;
+                    if (eval_vdw_force == EvaluateForce::YES) {
+                      fmag += r4 * (((tcalc_is_double ? 6.0 : 6.0f) * ljb) -
+                                    ((tcalc_is_double ? 12.0 : 12.0f) * lja * inv_rsc6)) *
+                              inv_rsc6 * inv_rsc6;
+                    }
+                  }
+                  else if (eval_vdw_force == EvaluateForce::YES) {
                     quarticCoreLennardJones<Tcalc>(r, clash_ratio, lja, ljb,
-                                                   nbk.lj_sigma[(ljt_j * nbk.n_lj_types) + ljt_i],
+                                                   nbk.lj_sigma[ljt_ij],
                                                    &vdw_contrib, &fmag);
                   }
                   else {
                     quarticCoreLennardJones<Tcalc>(r, clash_ratio, lja, ljb,
-                                                   nbk.lj_sigma[(ljt_j * nbk.n_lj_types) + ljt_i],
+                                                   nbk.lj_sigma[ljt_ij],
                                                    &vdw_contrib, nullptr);
                   }
 
@@ -186,45 +200,82 @@ double2 evaluateNonbondedEnergy(const NonbondedKit<Tcalc> nbk, const StaticExclu
                   const Tcalc dx = cachj_xcrd[j] - atomi_x;
                   const Tcalc dy = cachj_ycrd[j] - atomi_y;
                   const Tcalc dz = cachj_zcrd[j] - atomi_z;
-                  Tcalc invr2, invr;
-                  if (tcalc_is_double) {
-                    invr2 = 1.0 / ((dx * dx) + (dy * dy) + (dz * dz));
-                    invr = sqrt(invr2);
+                  const Tcalc r2 = (dx * dx) + (dy * dy) + (dz * dz);
+                  const int ljt_j = cachj_ljidx[j];
+                  const int ljt_ij = (ljt_j * nbk.n_lj_types) + ljt_i;
+                  const Tcalc lja = nbk.lja_coeff[ljt_ij];
+                  const Tcalc ljb = nbk.ljb_coeff[ljt_ij];
+                  const Tcalc ljc = nbk.ljc_coeff[ljt_ij];
+                  const Tcalc qiqj = qi * cachj_q[j];
+                  if (ljc < value_zero) {
+                    const Tcalc r4 = r2 * r2;
+                    const Tcalc rsc6 = (r4 * r2) - ljc;
+                    const Tcalc inv_rsc6 = value_one / rsc6;
+                    vdw_contrib += ((lja * inv_rsc6) - ljb) * inv_rsc6;
+                    Tcalc invr2 = value_zero;
+                    Tcalc invr = value_zero;
+                    if (qiqj != value_zero && r2 > static_cast<Tcalc>(1.0e-12)) {
+                      invr2 = value_one / r2;
+                      invr = (tcalc_is_double) ? sqrt(invr2) : sqrtf(invr2);
+                      ele_contrib += qiqj * invr;
+                    }
+                    if (eval_elec_force == EvaluateForce::YES ||
+                        eval_vdw_force == EvaluateForce::YES) {
+                      Tcalc fmag = (eval_elec_force == EvaluateForce::YES && qiqj != value_zero) ?
+                                   -(qiqj * invr * invr2) : value_zero;
+                      if (eval_vdw_force == EvaluateForce::YES) {
+                        fmag += r4 * (((tcalc_is_double ? 6.0 : 6.0f) * ljb) -
+                                      ((tcalc_is_double ? 12.0 : 12.0f) * lja * inv_rsc6)) *
+                                inv_rsc6 * inv_rsc6;
+                      }
+                      const Tcalc fmag_dx = fmag * dx;
+                      const Tcalc fmag_dy = fmag * dy;
+                      const Tcalc fmag_dz = fmag * dz;
+                      cachi_xfrc[i] += fmag_dx;
+                      cachi_yfrc[i] += fmag_dy;
+                      cachi_zfrc[i] += fmag_dz;
+                      cachj_xfrc[j] -= fmag_dx;
+                      cachj_yfrc[j] -= fmag_dy;
+                      cachj_zfrc[j] -= fmag_dz;
+                    }
                   }
                   else {
-                    invr2 = value_one / ((dx * dx) + (dy * dy) + (dz * dz));
-                    invr = sqrtf(invr2);
-                  }
-                  const Tcalc invr4 = invr2 * invr2;
-                  const Tcalc qiqj = qi * cachj_q[j];
-                  ele_contrib += qiqj * invr;
-                  const int ljt_j = cachj_ljidx[j];
-                  const Tcalc lja = nbk.lja_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  const Tcalc ljb = nbk.ljb_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  vdw_contrib += ((lja * invr4 * invr4) - (ljb * invr2)) * invr4;
-                  
-                  // Evaluate the force, if requested
-                  if (eval_elec_force == EvaluateForce::YES ||
-                      eval_vdw_force == EvaluateForce::YES) {
-                    Tcalc fmag = (eval_elec_force == EvaluateForce::YES) ? -(qiqj * invr * invr2) :
-                                                                           value_zero;
-                    if (eval_vdw_force == EvaluateForce::YES) {
-                      if (tcalc_is_double) {
-                        fmag += ((6.0 * ljb) - (12.0 * lja * invr4 * invr2)) * invr4 * invr4;
-                      }
-                      else {
-                        fmag += ((6.0f * ljb) - (12.0f * lja * invr4 * invr2)) * invr4 * invr4;
-                      }
+                    Tcalc invr2, invr;
+                    if (tcalc_is_double) {
+                      invr2 = 1.0 / r2;
+                      invr = sqrt(invr2);
                     }
-                    const Tcalc fmag_dx = fmag * dx;
-                    const Tcalc fmag_dy = fmag * dy;
-                    const Tcalc fmag_dz = fmag * dz;
-                    cachi_xfrc[i] += fmag_dx;
-                    cachi_yfrc[i] += fmag_dy;
-                    cachi_zfrc[i] += fmag_dz;
-                    cachj_xfrc[j] -= fmag_dx;
-                    cachj_yfrc[j] -= fmag_dy;
-                    cachj_zfrc[j] -= fmag_dz;
+                    else {
+                      invr2 = value_one / r2;
+                      invr = sqrtf(invr2);
+                    }
+                    const Tcalc invr4 = invr2 * invr2;
+                    ele_contrib += qiqj * invr;
+                    vdw_contrib += ((lja * invr4 * invr4) - (ljb * invr2)) * invr4;
+                  
+                    // Evaluate the force, if requested
+                    if (eval_elec_force == EvaluateForce::YES ||
+                        eval_vdw_force == EvaluateForce::YES) {
+                      Tcalc fmag = (eval_elec_force == EvaluateForce::YES) ? -(qiqj * invr * invr2) :
+                                                                             value_zero;
+                      if (eval_vdw_force == EvaluateForce::YES) {
+                        if (tcalc_is_double) {
+                          fmag += ((6.0 * ljb) - (12.0 * lja * invr4 * invr2)) * invr4 * invr4;
+                        }
+                        else {
+                          fmag += ((6.0f * ljb) - (12.0f * lja * invr4 * invr2)) * invr4 * invr4;
+                        }
+                      }
+                      const Tcalc fmag_dx = fmag * dx;
+                      const Tcalc fmag_dy = fmag * dy;
+                      const Tcalc fmag_dz = fmag * dz;
+                      cachi_xfrc[i] += fmag_dx;
+                      cachi_yfrc[i] += fmag_dy;
+                      cachi_zfrc[i] += fmag_dz;
+                      cachj_xfrc[j] -= fmag_dx;
+                      cachj_yfrc[j] -= fmag_dy;
+                      cachj_zfrc[j] -= fmag_dz;
+                    }
                   }
                 }
             
@@ -275,16 +326,30 @@ double2 evaluateNonbondedEnergy(const NonbondedKit<Tcalc> nbk, const StaticExclu
                                                        nullptr);
                   }
                   const int ljt_j = cachj_ljidx[j];
-                  const Tcalc lja = nbk.lja_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  const Tcalc ljb = nbk.ljb_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  if (eval_vdw_force == EvaluateForce::YES) {
+                  const int ljt_ij = (ljt_j * nbk.n_lj_types) + ljt_i;
+                  const Tcalc lja = nbk.lja_coeff[ljt_ij];
+                  const Tcalc ljb = nbk.ljb_coeff[ljt_ij];
+                  const Tcalc ljc = nbk.ljc_coeff[ljt_ij];
+                  if (ljc < value_zero) {
+                    const Tcalc r2 = (dx * dx) + (dy * dy) + (dz * dz);
+                    const Tcalc r4 = r2 * r2;
+                    const Tcalc rsc6 = (r4 * r2) - ljc;
+                    const Tcalc inv_rsc6 = value_one / rsc6;
+                    vdw_contrib += ((lja * inv_rsc6) - ljb) * inv_rsc6;
+                    if (eval_vdw_force == EvaluateForce::YES) {
+                      fmag += r4 * (((tcalc_is_double ? 6.0 : 6.0f) * ljb) -
+                                    ((tcalc_is_double ? 12.0 : 12.0f) * lja * inv_rsc6)) *
+                              inv_rsc6 * inv_rsc6;
+                    }
+                  }
+                  else if (eval_vdw_force == EvaluateForce::YES) {
                     quarticCoreLennardJones<Tcalc>(r, clash_ratio, lja, ljb,
-                                                   nbk.lj_sigma[(ljt_j * nbk.n_lj_types) + ljt_i],
+                                                   nbk.lj_sigma[ljt_ij],
                                                    &vdw_contrib, &fmag);
                   }
                   else {
                     quarticCoreLennardJones<Tcalc>(r, clash_ratio, lja, ljb,
-                                                   nbk.lj_sigma[(ljt_j * nbk.n_lj_types) + ljt_i],
+                                                   nbk.lj_sigma[ljt_ij],
                                                    &vdw_contrib, nullptr);
                   }
 
@@ -331,45 +396,82 @@ double2 evaluateNonbondedEnergy(const NonbondedKit<Tcalc> nbk, const StaticExclu
                   const Tcalc dx = cachj_xcrd[j] - atomi_x;
                   const Tcalc dy = cachj_ycrd[j] - atomi_y;
                   const Tcalc dz = cachj_zcrd[j] - atomi_z;
-                  Tcalc invr2, invr;
-                  if (tcalc_is_double) {
-                    invr2 = 1.0 / ((dx * dx) + (dy * dy) + (dz * dz));
-                    invr = sqrt(invr2);
+                  const Tcalc r2 = (dx * dx) + (dy * dy) + (dz * dz);
+                  const int ljt_j = cachj_ljidx[j];
+                  const int ljt_ij = (ljt_j * nbk.n_lj_types) + ljt_i;
+                  const Tcalc lja = nbk.lja_coeff[ljt_ij];
+                  const Tcalc ljb = nbk.ljb_coeff[ljt_ij];
+                  const Tcalc ljc = nbk.ljc_coeff[ljt_ij];
+                  const Tcalc qiqj = qi * cachj_q[j];
+                  if (ljc < value_zero) {
+                    const Tcalc r4 = r2 * r2;
+                    const Tcalc rsc6 = (r4 * r2) - ljc;
+                    const Tcalc inv_rsc6 = value_one / rsc6;
+                    vdw_contrib += ((lja * inv_rsc6) - ljb) * inv_rsc6;
+                    Tcalc invr2 = value_zero;
+                    Tcalc invr = value_zero;
+                    if (qiqj != value_zero && r2 > static_cast<Tcalc>(1.0e-12)) {
+                      invr2 = value_one / r2;
+                      invr = (tcalc_is_double) ? sqrt(invr2) : sqrtf(invr2);
+                      ele_contrib += qiqj * invr;
+                    }
+                    if (eval_elec_force == EvaluateForce::YES ||
+                        eval_vdw_force == EvaluateForce::YES) {
+                      Tcalc fmag = (eval_elec_force == EvaluateForce::YES && qiqj != value_zero) ?
+                                   -(qiqj * invr * invr2) : value_zero;
+                      if (eval_vdw_force == EvaluateForce::YES) {
+                        fmag += r4 * (((tcalc_is_double ? 6.0 : 6.0f) * ljb) -
+                                      ((tcalc_is_double ? 12.0 : 12.0f) * lja * inv_rsc6)) *
+                                inv_rsc6 * inv_rsc6;
+                      }
+                      const Tcalc fmag_dx = fmag * dx;
+                      const Tcalc fmag_dy = fmag * dy;
+                      const Tcalc fmag_dz = fmag * dz;
+                      cachi_xfrc[i] += fmag_dx;
+                      cachi_yfrc[i] += fmag_dy;
+                      cachi_zfrc[i] += fmag_dz;
+                      cachj_xfrc[j] -= fmag_dx;
+                      cachj_yfrc[j] -= fmag_dy;
+                      cachj_zfrc[j] -= fmag_dz;
+                    }
                   }
                   else {
-                    invr2 = value_one / ((dx * dx) + (dy * dy) + (dz * dz));
-                    invr = sqrtf(invr2);
-                  }
-                  const Tcalc invr4 = invr2 * invr2;
-                  const Tcalc qiqj = qi * cachj_q[j];
-                  ele_contrib += qiqj * invr;
-                  const int ljt_j = cachj_ljidx[j];
-                  const Tcalc lja = nbk.lja_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  const Tcalc ljb = nbk.ljb_coeff[(ljt_j * nbk.n_lj_types) + ljt_i];
-                  vdw_contrib += ((lja * invr4 * invr4) - (ljb * invr2)) * invr4;
-
-                  // Evaluate the force, if requested
-                  if (eval_elec_force == EvaluateForce::YES ||
-                      eval_vdw_force == EvaluateForce::YES) {
-                    Tcalc fmag = (eval_elec_force == EvaluateForce::YES) ? -(qiqj * invr * invr2) :
-                                                                           value_zero;
-                    if (eval_vdw_force == EvaluateForce::YES) {
-                      if (tcalc_is_double) {
-                        fmag += ((6.0 * ljb) - (12.0 * lja * invr4 * invr2)) * invr4 * invr4;
-                      }
-                      else {
-                        fmag += ((6.0f * ljb) - (12.0f * lja * invr4 * invr2)) * invr4 * invr4;
-                      }
+                    Tcalc invr2, invr;
+                    if (tcalc_is_double) {
+                      invr2 = 1.0 / r2;
+                      invr = sqrt(invr2);
                     }
-                    const Tcalc fmag_dx = fmag * dx;
-                    const Tcalc fmag_dy = fmag * dy;
-                    const Tcalc fmag_dz = fmag * dz;
-                    cachi_xfrc[i] += fmag_dx;
-                    cachi_yfrc[i] += fmag_dy;
-                    cachi_zfrc[i] += fmag_dz;
-                    cachj_xfrc[j] -= fmag_dx;
-                    cachj_yfrc[j] -= fmag_dy;
-                    cachj_zfrc[j] -= fmag_dz;
+                    else {
+                      invr2 = value_one / r2;
+                      invr = sqrtf(invr2);
+                    }
+                    const Tcalc invr4 = invr2 * invr2;
+                    ele_contrib += qiqj * invr;
+                    vdw_contrib += ((lja * invr4 * invr4) - (ljb * invr2)) * invr4;
+
+                    // Evaluate the force, if requested
+                    if (eval_elec_force == EvaluateForce::YES ||
+                        eval_vdw_force == EvaluateForce::YES) {
+                      Tcalc fmag = (eval_elec_force == EvaluateForce::YES) ? -(qiqj * invr * invr2) :
+                                                                             value_zero;
+                      if (eval_vdw_force == EvaluateForce::YES) {
+                        if (tcalc_is_double) {
+                          fmag += ((6.0 * ljb) - (12.0 * lja * invr4 * invr2)) * invr4 * invr4;
+                        }
+                        else {
+                          fmag += ((6.0f * ljb) - (12.0f * lja * invr4 * invr2)) * invr4 * invr4;
+                        }
+                      }
+                      const Tcalc fmag_dx = fmag * dx;
+                      const Tcalc fmag_dy = fmag * dy;
+                      const Tcalc fmag_dz = fmag * dz;
+                      cachi_xfrc[i] += fmag_dx;
+                      cachi_yfrc[i] += fmag_dy;
+                      cachi_zfrc[i] += fmag_dz;
+                      cachj_xfrc[j] -= fmag_dx;
+                      cachj_yfrc[j] -= fmag_dy;
+                      cachj_zfrc[j] -= fmag_dz;
+                    }
                   }                
                 }
 
@@ -678,7 +780,8 @@ double evaluateGeneralizedBornEnergy(const NonbondedKit<Tcalc> nbk,
               // Neck GB contribution
               if ((isr.igb == ImplicitSolventModel::NECK_GB ||
                    isr.igb == ImplicitSolventModel::NECK_GB_II) &&
-                  r < cachi_radii[i] + cachj_radii[j] + (v_two * isr.gb_offset) + isr.gb_neckcut) {
+                  r < cachi_radii[i] + cachj_radii[j] + (v_two * isr.gb_offset) + isr.gb_neckcut &&
+                  cachi_neck_idx[i] >= 0 && cachj_neck_idx[j] >= 0) {
 
                 // First computation: atom I -> atom J
                 const int ij_table_idx = (isr.table_size * cachj_neck_idx[j]) +
@@ -1219,7 +1322,9 @@ double evaluateGeneralizedBornEnergy(const NonbondedKit<Tcalc> nbk,
               // Neck GB contributions
               if ((isr.igb == ImplicitSolventModel::NECK_GB ||
                    isr.igb == ImplicitSolventModel::NECK_GB_II) &&
-                  r < cachi_radii[i] + cachj_radii[j] + (v_two * isr.gb_offset) + isr.gb_neckcut) {
+                  r > static_cast<Tcalc>(1.0e-6) &&
+                  r < cachi_radii[i] + cachj_radii[j] + (v_two * isr.gb_offset) + isr.gb_neckcut &&
+                  cachi_neck_idx[i] >= 0 && cachj_neck_idx[j] >= 0) {
 
                 // First computation: atom I -> atom J
                 const int ij_table_idx = (isr.table_size * cachj_neck_idx[j]) +

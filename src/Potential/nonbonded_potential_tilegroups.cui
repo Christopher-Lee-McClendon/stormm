@@ -533,6 +533,30 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, const SeMaskSynthesisR
         if (!((t_mask >> (crd_src_lane - (tile_length * (warp_lane_idx < tile_length)))) & 0x1)) {
           const size_t ot_ljidx = (t_ljidx * nljt) + o_ljidx + lj_offset;
           const TCALC2 ljab     = poly_nbk.ljab_coeff[ot_ljidx];
+          const TCALC ljc       = poly_nbk.ljc_coeff[ot_ljidx];
+          if (ljc < (TCALC)(0.0)) {
+            const TCALC r4       = r2 * r2;
+            const TCALC rsc6     = (r4 * r2) - ljc;
+            const TCALC inv_rsc6 = (TCALC)(1.0) / rsc6;
+#ifdef COMPUTE_ENERGY
+            vdw_nrg += ((ljab.x * inv_rsc6) - ljab.y) * inv_rsc6;
+#endif
+#ifdef COMPUTE_FORCE
+            fmag += r4 * (((TCALC)(6.0) * ljab.y) - ((TCALC)(12.0) * ljab.x * inv_rsc6)) *
+                    inv_rsc6 * inv_rsc6;
+#endif
+            if (ot_qq != (TCALC)(0.0) && r2 > (TCALC)(1.0e-12)) {
+              const TCALC invr  = rsqrt(r2);
+              const TCALC invr2 = invr * invr;
+#ifdef COMPUTE_ENERGY
+              elec_nrg += ot_qq * invr;
+#endif
+#ifdef COMPUTE_FORCE
+              fmag -= ot_qq * invr2 * invr;
+#endif
+            }
+          }
+          else {
 #ifdef CLASH_FORGIVENESS
           const TCALC r = SQRT_FUNC(r2);
 
@@ -614,6 +638,7 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, const SeMaskSynthesisR
           vdw_nrg  += ((ljab.x * invr4 * invr2) - ljab.y) * invr4 * invr2;
 #  endif
 #endif // CLASH_FORGIVENESS
+          }
         }
 #ifdef COMPUTE_FORCE
         const TCALC fmag_dx = fmag * dx;

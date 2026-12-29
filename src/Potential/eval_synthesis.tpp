@@ -19,6 +19,7 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
 
   // Guard against Generalized Born computations when no GB model is in effect, or computations
   // without a valid ImplicitSolventWorkspace when a GB model is in effect.
+  const Tcalc v_zero = 0.0;
   const bool gb_engaged = (synbk.igb != ImplicitSolventModel::NONE);
   switch (synbk.igb) {
   case ImplicitSolventModel::NONE:
@@ -600,10 +601,23 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
 
               // Log the vacuum electrostatic and van-der Waals energies when not excluded.
               Tcalc2 ljab;
+              Tcalc ljc = 0.0;
               if (! pair_excluded) {
                 ljab = synbk.ljab_coeff[ij_ljidx];
-                elec_nrg += qqij * invr;
-                vdw_nrg  += ((ljab.x * invr4 * invr2) - ljab.y) * invr4 * invr2;
+                ljc  = synbk.ljc_coeff[ij_ljidx];
+                if (ljc < v_zero) {
+                  const Tcalc r4       = r2 * r2;
+                  const Tcalc rsc6     = (r4 * r2) - ljc;
+                  const Tcalc inv_rsc6 = v_one / rsc6;
+                  vdw_nrg += ((ljab.x * inv_rsc6) - ljab.y) * inv_rsc6;
+                  if (qqij != v_zero && r2 > static_cast<Tcalc>(1.0e-12)) {
+                    elec_nrg += qqij * invr;
+                  }
+                }
+                else {
+                  elec_nrg += qqij * invr;
+                  vdw_nrg  += ((ljab.x * invr4 * invr2) - ljab.y) * invr4 * invr2;
+                }
               }
 
               // Compute the forces and contribute them to accumulators.
@@ -628,15 +642,35 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
                   sh_sum_deijda[ilordi] += temp5 * reg_radius[j];
                 }
                 if (! pair_excluded) {
-                  if (do_elec_force) {
-                    fmag -= qqij * invr * invr2;
-                  }
-                  if (do_vdw_force) {
-                    if (tcalc_is_double) {
-                      fmag += ((6.0 * ljab.y) - (12.0 * ljab.x * invr2 * invr4)) * invr4 * invr4;
+                  if (ljc < v_zero) {
+                    if (do_elec_force && qqij != v_zero && r2 > static_cast<Tcalc>(1.0e-12)) {
+                      fmag -= qqij * invr * invr2;
                     }
-                    else {
-                      fmag += ((6.0f * ljab.y) - (12.0f * ljab.x * invr2 * invr4)) * invr4 * invr4;
+                    if (do_vdw_force) {
+                      const Tcalc r4       = r2 * r2;
+                      const Tcalc rsc6     = (r4 * r2) - ljc;
+                      const Tcalc inv_rsc6 = v_one / rsc6;
+                      if (tcalc_is_double) {
+                        fmag += r4 * ((6.0 * ljab.y) - (12.0 * ljab.x * inv_rsc6)) *
+                                inv_rsc6 * inv_rsc6;
+                      }
+                      else {
+                        fmag += r4 * ((6.0f * ljab.y) - (12.0f * ljab.x * inv_rsc6)) *
+                                inv_rsc6 * inv_rsc6;
+                      }
+                    }
+                  }
+                  else {
+                    if (do_elec_force) {
+                      fmag -= qqij * invr * invr2;
+                    }
+                    if (do_vdw_force) {
+                      if (tcalc_is_double) {
+                        fmag += ((6.0 * ljab.y) - (12.0 * ljab.x * invr2 * invr4)) * invr4 * invr4;
+                      }
+                      else {
+                        fmag += ((6.0f * ljab.y) - (12.0f * ljab.x * invr2 * invr4)) * invr4 * invr4;
+                      }
                     }
                   }
                 }
@@ -681,7 +715,7 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
             const Tcalc dz = reg_zcrd[j] - zi;
             const Tcalc r2 = (dx * dx) + (dy * dy) + (dz * dz);
             const Tcalc r  = (tcalc_is_double) ? sqrt(r2) : sqrtf(r2);
-            const Tcalc invr = v_one / r;
+            const Tcalc invr = (r2 > static_cast<Tcalc>(1.0e-12)) ? (v_one / r) : v_zero;
             const Tcalc atomj_radius = reg_radius[j];
             const Tcalc atomj_inv_radius = v_one / atomj_radius;
 
@@ -720,7 +754,14 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
               }
             }
             else if (atomi_radius < sj) {
-              if (tcalc_is_double) {
+              if (r2 < static_cast<Tcalc>(0.01) * sj2) {
+                const Tcalc u2 = r2 / sj2;
+                t_psi -= (atomi_inv_radius -
+                          ((v_one + u2 * (static_cast<Tcalc>(2.0 / 3.0) +
+                            u2 * (static_cast<Tcalc>(3.0 / 5.0) +
+                                  u2 * static_cast<Tcalc>(4.0 / 7.0)))) / sj));
+              }
+              else if (tcalc_is_double) {
                 t_psi -= v_half * ((sj / (r2 - sj2)) + (v_two * atomi_inv_radius) +
                                    (v_half * invr * log((sj - r) / (sj + r))));
               }
@@ -765,7 +806,14 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
               }
             }
             else if (atomj_radius < si) {
-              if (tcalc_is_double) {
+              if (r2 < static_cast<Tcalc>(0.01) * si2) {
+                const Tcalc u2 = r2 / si2;
+                o_psi -= (atomj_inv_radius -
+                          ((v_one + u2 * (static_cast<Tcalc>(2.0 / 3.0) +
+                            u2 * (static_cast<Tcalc>(3.0 / 5.0) +
+                                  u2 * static_cast<Tcalc>(4.0 / 7.0)))) / si));
+              }
+              else if (tcalc_is_double) {
                 o_psi -= v_half * ((si / (r2 - si2)) + (v_two * atomj_inv_radius) +
                                    (v_half * invr * log((si - r) / (si + r))));
               }
@@ -839,10 +887,9 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
               const Tcalc atomj_radius = reg_radius[j];
               const Tcalc atomj_inv_radius = v_one / atomj_radius;
               const Tcalc r2 = (dx * dx) + (dy * dy) + (dz * dz);
-              const Tcalc invr = (tcalc_is_double) ? v_one / sqrt(r2) :
-                                                     v_one / sqrtf(r2);
+              const Tcalc r = (tcalc_is_double) ? sqrt(r2) : sqrtf(r2);
+              const Tcalc invr = (r2 > static_cast<Tcalc>(1.0e-12)) ? (v_one / r) : v_zero;
               const Tcalc invr2 = invr * invr;
-              const Tcalc r = r2 * invr;
 
               // First computation: atom I -> atom J
               const Tcalc sj = reg_screen[j] * atomj_radius;
@@ -882,14 +929,24 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
                 }
               }
               else if (atomi_radius < sj) {
-                const Tcalc temp1  = v_one / (r2 - sj2);
-                if (tcalc_is_double) {
-                  datmpi = -v_half * ((sj * invr2 * temp1) - (v_two * sj * temp1 * temp1) -
-                                      (v_half * invr2 * invr * log((sj - r) / (sj + r))));
+                if (r2 < static_cast<Tcalc>(0.01) * sj2) {
+                  const Tcalc inv_sj2 = v_one / sj2;
+                  const Tcalc u2 = r2 * inv_sj2;
+                  datmpi = (inv_sj2 / sj) * (static_cast<Tcalc>(4.0 / 3.0) +
+                           u2 * (static_cast<Tcalc>(12.0 / 5.0) +
+                                 u2 * (static_cast<Tcalc>(24.0 / 7.0) +
+                                       u2 * static_cast<Tcalc>(40.0 / 9.0))));
                 }
                 else {
-                  datmpi = -v_half * ((sj * invr2 * temp1) - (v_two * sj * temp1 * temp1) -
-                                      (v_half * invr2 * invr * logf((sj - r) / (sj + r))));
+                  const Tcalc temp1  = v_one / (r2 - sj2);
+                  if (tcalc_is_double) {
+                    datmpi = -v_half * ((sj * invr2 * temp1) - (v_two * sj * temp1 * temp1) -
+                                        (v_half * invr2 * invr * log((sj - r) / (sj + r))));
+                  }
+                  else {
+                    datmpi = -v_half * ((sj * invr2 * temp1) - (v_two * sj * temp1 * temp1) -
+                                        (v_half * invr2 * invr * logf((sj - r) / (sj + r))));
+                  }
                 }
               }
               else {
@@ -933,14 +990,24 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
                 }
               }
               else if (atomj_radius < si) {
-                const Tcalc temp1  = v_one / (r2 - si2);
-                if (tcalc_is_double) {
-                  datmpj = -v_half * ((si * invr2 * temp1) - (v_two * si * temp1 * temp1) -
-                                      (v_half * invr2 * invr * log((si - r) / (si + r))));
+                if (r2 < static_cast<Tcalc>(0.01) * si2) {
+                  const Tcalc inv_si2 = v_one / si2;
+                  const Tcalc u2 = r2 * inv_si2;
+                  datmpj = (inv_si2 / si) * (static_cast<Tcalc>(4.0 / 3.0) +
+                           u2 * (static_cast<Tcalc>(12.0 / 5.0) +
+                                 u2 * (static_cast<Tcalc>(24.0 / 7.0) +
+                                       u2 * static_cast<Tcalc>(40.0 / 9.0))));
                 }
                 else {
-                  datmpj = -v_half * ((si * invr2 * temp1) - (v_two * si * temp1 * temp1) -
-                                      (v_half * invr2 * invr * logf((si - r) / (si + r))));
+                  const Tcalc temp1  = v_one / (r2 - si2);
+                  if (tcalc_is_double) {
+                    datmpj = -v_half * ((si * invr2 * temp1) - (v_two * si * temp1 * temp1) -
+                                        (v_half * invr2 * invr * log((si - r) / (si + r))));
+                  }
+                  else {
+                    datmpj = -v_half * ((si * invr2 * temp1) - (v_two * si * temp1 * temp1) -
+                                        (v_half * invr2 * invr * logf((si - r) / (si + r))));
+                  }
                 }
               }
               else {
@@ -948,7 +1015,7 @@ void evalSyNonbondedTileGroups(const SyNonbondedKit<Tcalc, Tcalc2> synbk,
               }
 
               // Neck GB contributions
-              if (do_neck &&
+              if (do_neck && r > static_cast<Tcalc>(1.0e-6) &&
                   r < atomi_radius + atomj_radius + (v_two * synbk.gb_offset) + synbk.gb_neckcut &&
                   reg_neck_idx[i] >= 0 && reg_neck_idx[j] >= 0) {
                 const int ij_table_idx = (synbk.neck_table_size * reg_neck_idx[j]) +

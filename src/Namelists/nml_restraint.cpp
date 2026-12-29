@@ -149,8 +149,8 @@ RestraintControls::RestraintControls(const TextFile &tf, int *start_line, bool *
   // specified in some way), leaving that work for the validation private member function.  The
   // actual identities of the atoms are not discernible at this point.  Rather, the order will be
   // inferred based on attempts to specify them.
-  order = (atom_i >= 0 || mask_i.size() >= 0LLU) + (atom_j >= 0 || mask_j.size() >= 0LLU) +
-          (atom_k >= 0 || mask_k.size() >= 0LLU) + (atom_l >= 0 || mask_l.size() >= 0LLU);
+  order = (atom_i >= 0 || mask_i.size() > 0LLU) + (atom_j >= 0 || mask_j.size() > 0LLU) +
+          (atom_k >= 0 || mask_k.size() > 0LLU) + (atom_l >= 0 || mask_l.size() > 0LLU);
 
   // Enforce consistency in the means of atom specification
   if (getAtomSpecification() == RestraintAnchoring::MIXED) {
@@ -386,12 +386,12 @@ RestraintControls::RestraintControls(const TextFile &tf, int *start_line, bool *
 //-------------------------------------------------------------------------------------------------
 RestraintAnchoring RestraintControls::getAtomSpecification() const {
   const int indexed_order = (atom_i >= 0) + (atom_j >= 0) + (atom_k >= 0) + (atom_l >= 0);
-  const int masked_order = (mask_i.size() >= 0LLU) + (mask_j.size() >= 0LLU) +
-                           (mask_k.size() >= 0LLU) + (mask_l.size() >= 0LLU);
-  const int mixed_order = (atom_i >= 0 || mask_i.size() >= 0LLU) +
-                          (atom_j >= 0 || mask_j.size() >= 0LLU) +
-                          (atom_k >= 0 || mask_k.size() >= 0LLU) +
-                          (atom_l >= 0 || mask_l.size() >= 0LLU);    
+  const int masked_order = (mask_i.size() > 0LLU) + (mask_j.size() > 0LLU) +
+                           (mask_k.size() > 0LLU) + (mask_l.size() > 0LLU);
+  const int mixed_order = (atom_i >= 0 || mask_i.size() > 0LLU) +
+                          (atom_j >= 0 || mask_j.size() > 0LLU) +
+                          (atom_k >= 0 || mask_k.size() > 0LLU) +
+                          (atom_l >= 0 || mask_l.size() > 0LLU);
   if (indexed_order == order) {
     return RestraintAnchoring::INDICES;
   }
@@ -508,11 +508,13 @@ RestraintControls::getRestraint(const AtomGraph *ag, const ChemicalFeatures &che
                           initial_k2, initial_k3, initial_r1, initial_r2, initial_r3, initial_r4,
                           mature_k2, mature_k3, mature_r1, mature_r2, mature_r3, mature_r4,
                           initial_crd, mature_crd);
+      break;
     case RestraintAnchoring::ATOMMASK:
       result.emplace_back(mask_i, mask_j, mask_k, mask_l, ag, chemfe, cfr, initiation_step,
                           maturation_step, initial_k2, initial_k3, initial_r1, initial_r2,
                           initial_r3, initial_r4, mature_k2, mature_k3, mature_r1, mature_r2,
                           mature_r3, mature_r4, initial_crd, mature_crd);
+      break;
     case RestraintAnchoring::MIXED:
     case RestraintAnchoring::UNKNOWN:
 
@@ -521,7 +523,7 @@ RestraintControls::getRestraint(const AtomGraph *ag, const ChemicalFeatures &che
       rtErr("The restraint atom encoding could not be determined.", "RestraintControls",
             "getRestraint");
     }
-    break;
+    return result;
   case RestraintEnsemble::PREVENT_HBONDS:
     return applyHydrogenBondPreventors(ag, chemfe, penalty, proximity);
   case RestraintEnsemble::PRESERVE_HEAVY_DIHEDRALS:

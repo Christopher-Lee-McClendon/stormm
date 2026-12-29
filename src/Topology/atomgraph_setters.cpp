@@ -740,12 +740,20 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
 
   // Check for offending radii, specifically those that might not fit within the bounds of the
   // "neck" GB models.  If such radii are found, recursively call this function and set the
-  // appropriate (Bondi or mBondi3) radii and screening parameters.
+  // appropriate (Bondi or mBondi3) radii and screening parameters.  Alchemical decoupled dummy
+  // atoms (znum <= 0 or explicit zero screening under AtomicRadiusSet::NONE) are exempted and
+  // clamped safely when their neck index is disabled below.
+  const int* znum_ptr = atomic_numbers.data();
   if ((gb_style == ImplicitSolventModel::NECK_GB    && radii_set != AtomicRadiusSet::BONDI) ||
       (gb_style == ImplicitSolventModel::NECK_GB_II && radii_set != AtomicRadiusSet::MBONDI3)) {
     bool bad_radii_found = false;
     for (int i = 0; i < atom_count; i++) {
-      bad_radii_found = (bad_radii_found || radii_ptr [i] < 1.0 || radii_ptr[i] > 2.0);
+      const bool is_decoupled_dummy = (znum_ptr[i] <= 0 ||
+                                       (radii_set == AtomicRadiusSet::NONE &&
+                                        fabs(gb_screening_factors.readHost(i)) <= 1.0e-12));
+      if (!is_decoupled_dummy) {
+        bad_radii_found = (bad_radii_found || radii_ptr[i] < 1.0 || radii_ptr[i] > 2.0);
+      }
     }
     if (bad_radii_found) {
       std::string correction;
@@ -758,13 +766,13 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
       switch (policy) {
       case ExceptionResponse::DIE:
         rtErr("The \"neck\" GB models are incompatible with atomic radii smaller than 1.0 "
-              "Anstroms or larger than 2.0 Angstroms, which were found in topology " +
+              "Angstroms or larger than 2.0 Angstroms, which were found in topology " +
               getBaseName(source) + ".  To automatically correct this situation (but use "
               "different parameters from what is written in the file) re-run with '-warn' as a "
               "command line argument.", "AtomGraph", "setImplicitSolventModel");
       case ExceptionResponse::WARN:
         rtWarn("The \"neck\" GB models are incompatible with atomic radii smaller than 1.0 "
-               "Anstroms or larger than 2.0 Angstroms, which were found in topology " +
+               "Angstroms or larger than 2.0 Angstroms, which were found in topology " +
                getBaseName(source) + ".  " + correction, "AtomGraph", "setImplicitSolventModel");
         break;
       case ExceptionResponse::SILENT:
@@ -788,7 +796,6 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
   float* sp_beta_ptr   = sp_gb_beta_parameters.data();
   float* sp_gamma_ptr  = sp_gb_gamma_parameters.data();
   float* sp_screen_ptr = sp_gb_screening_factors.data();
-  const int* znum_ptr = atomic_numbers.data();
 
   // Set the dielectric constant and salt concentration, if appropriate
   switch (gb_style) {
@@ -1023,6 +1030,15 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
     gb_screening_factors.putHost(atom_screen, i);
   }
 
+  // Preserve raw prmtop screening factors so AtomicRadiusSet::NONE can encode exact alchemical
+  // dummy decoupling (screen == 0.0 -> fully decoupled, neck_idx = -1) or smooth alchemical GB
+  // descreening weights (screen == -w_gb in (-1, 0) -> screen *= w_gb) without affecting any
+  // standard topology where prmtop screen > 0.0.
+  std::vector<double> raw_prmtop_screen(atom_count, 1.0);
+  for (int i = 0; i < atom_count; i++) {
+    raw_prmtop_screen[i] = screen_ptr[i];
+  }
+
   // Set alpha, beta, gamma, and screening factors if appropriate
   switch (gb_style) {
   case ImplicitSolventModel::NONE:
@@ -1073,6 +1089,20 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
         screen_ptr[i] = gb_neck_i_screen_default;
         break;
       }
+      if (znum_ptr[i] <= 0 ||
+          (radii_set == AtomicRadiusSet::NONE && fabs(raw_prmtop_screen[i]) <= 1.0e-12)) {
+        alpha_ptr[i]  = 0.0;
+        beta_ptr[i]   = 0.0;
+        gamma_ptr[i]  = 0.0;
+        screen_ptr[i] = 0.0;
+        if (radii_ptr[i] < 1.0 || radii_ptr[i] > 2.0) {
+          radii_ptr[i] = 1.5;
+        }
+      }
+      else if (radii_set == AtomicRadiusSet::NONE && raw_prmtop_screen[i] < 0.0) {
+        const double w_gb = std::min(1.0, -raw_prmtop_screen[i]);
+        screen_ptr[i] *= w_gb;
+      }
     }
     break;
   case ImplicitSolventModel::NECK_GB_II:
@@ -1121,6 +1151,20 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
         screen_ptr[i] = 0.5;
         break;
       }
+      if (znum_ptr[i] <= 0 ||
+          (radii_set == AtomicRadiusSet::NONE && fabs(raw_prmtop_screen[i]) <= 1.0e-12)) {
+        alpha_ptr[i]  = 0.0;
+        beta_ptr[i]   = 0.0;
+        gamma_ptr[i]  = 0.0;
+        screen_ptr[i] = 0.0;
+        if (radii_ptr[i] < 1.0 || radii_ptr[i] > 2.0) {
+          radii_ptr[i] = 1.5;
+        }
+      }
+      else if (radii_set == AtomicRadiusSet::NONE && raw_prmtop_screen[i] < 0.0) {
+        const double w_gb = std::min(1.0, -raw_prmtop_screen[i]);
+        screen_ptr[i] *= w_gb;
+      }
     }
     break;
   }
@@ -1141,8 +1185,9 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
     pb_radii_set = getEnumerationName(radii_set);
   }
 
-  // Compute the neck GB indices based on the baseline atomic PB radii.  These values must later
-  // be checked against the available table size.
+  // Compute the neck GB indices based on the baseline atomic PB radii.  Decoupled dummy atoms
+  // (znum <= 0, zero screening, or alchemical GB weight < 0.5 under AtomicRadiusSet::NONE)
+  // receive neck_gb_indices = -1 so they contribute zero Neck integral.
   int* neck_idx_ptr = neck_gb_indices.data();
   switch (gb_style) {
   case ImplicitSolventModel::NONE:
@@ -1153,7 +1198,17 @@ void AtomGraph::setImplicitSolventModel(const ImplicitSolventModel igb_in,
   case ImplicitSolventModel::NECK_GB:
   case ImplicitSolventModel::NECK_GB_II:
     for (int i = 0; i < atom_count; i++) {
-      neck_idx_ptr[i] = static_cast<int>(((radii_ptr[i] - 1.0) * 20.0) + 0.5);
+      const bool neck_decoupled = (znum_ptr[i] <= 0 ||
+                                   (radii_set == AtomicRadiusSet::NONE &&
+                                    (fabs(raw_prmtop_screen[i]) <= 1.0e-12 ||
+                                     (raw_prmtop_screen[i] < 0.0 &&
+                                      (-raw_prmtop_screen[i]) < 0.5))));
+      if (neck_decoupled) {
+        neck_idx_ptr[i] = -1;
+      }
+      else {
+        neck_idx_ptr[i] = static_cast<int>(((radii_ptr[i] - 1.0) * 20.0) + 0.5);
+      }
     }
     break;
   }

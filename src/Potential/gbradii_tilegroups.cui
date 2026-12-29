@@ -201,7 +201,7 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
         const TCALC dz = o_zcrd - t_zcrd;
         const TCALC r2 = (dx * dx) + (dy * dy) + (dz * dz);
         const TCALC r  = SQRT_FUNC(r2);
-        const TCALC invr = (TCALC)(1.0) / r;
+        const TCALC invr = (r2 > (TCALC)(1.0e-12)) ? ((TCALC)(1.0) / r) : (TCALC)(0.0);
         const TCALC o_radius = SHFL(t_radius, src_lane);
         const TCALC o_screen = SHFL(t_screen, src_lane);
         const TCALC o_inv_radius = (TCALC)(1.0) / o_radius;
@@ -243,8 +243,15 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
                                     uij + (invr * LOG_FUNC(t_radius * uij)));
         }
         else if (t_radius < sj) {
-          t_psi -= (TCALC)(0.5) * ((sj / (r2 - sj2)) + ((TCALC)(2.0) * t_inv_radius) +
-                                   ((TCALC)(0.5) * invr * LOG_FUNC((sj - r) / (sj + r))));
+          if (r2 < (TCALC)(0.01) * sj2) {
+            const TCALC u2 = r2 / sj2;
+            t_psi -= (t_inv_radius - (((TCALC)(1.0) + u2 * (((TCALC)(2.0 / 3.0)) +
+                      u2 * (((TCALC)(3.0 / 5.0)) + u2 * ((TCALC)(4.0 / 7.0))))) / sj));
+          }
+          else {
+            t_psi -= (TCALC)(0.5) * ((sj / (r2 - sj2)) + ((TCALC)(2.0) * t_inv_radius) +
+                                     ((TCALC)(0.5) * invr * LOG_FUNC((sj - r) / (sj + r))));
+          }
         }
 
         // Second computation: atom J -> atom I
@@ -281,8 +288,15 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
                                     invr * LOG_FUNC(o_radius * uij));
         }
         else if (o_radius < si) {
-          o_psi -= (TCALC)(0.5) * ((si / (r2 - si2)) + ((TCALC)(2.0) * o_inv_radius) +
-                                   ((TCALC)(0.5) * invr * LOG_FUNC((si - r) / (si + r))));
+          if (r2 < (TCALC)(0.01) * si2) {
+            const TCALC u2 = r2 / si2;
+            o_psi -= (o_inv_radius - (((TCALC)(1.0) + u2 * (((TCALC)(2.0 / 3.0)) +
+                      u2 * (((TCALC)(3.0 / 5.0)) + u2 * ((TCALC)(4.0 / 7.0))))) / si));
+          }
+          else {
+            o_psi -= (TCALC)(0.5) * ((si / (r2 - si2)) + ((TCALC)(2.0) * o_inv_radius) +
+                                     ((TCALC)(0.5) * invr * LOG_FUNC((si - r) / (si + r))));
+          }
         }
 
         // Neck GB contributions
