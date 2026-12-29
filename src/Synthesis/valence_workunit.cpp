@@ -2730,8 +2730,27 @@ std::vector<ValenceWorkUnit> buildValenceWorkUnits(ValenceDelegator *vdel,
       in_solvent = true;
     }
     const int next_vwu_atom_capacity = (in_solvent) ? max_atoms_per_vwu.y : max_atoms_per_vwu.x;
-    result.emplace_back(vdel, &tvwu_coverage, n_units, vdel->getFirstUnassignedAtom(),
-                        next_vwu_atom_capacity);
+    int trial_cap = next_vwu_atom_capacity;
+    bool made_progress = false;
+    while (true) {
+      result.emplace_back(vdel, &tvwu_coverage, n_units, fua_idx, trial_cap);
+      if (result.back().getUpdatedAtomCount() > 0 &&
+          vdel->getFirstUnassignedAtom() > fua_idx) {
+        made_progress = true;
+        break;
+      }
+      result.pop_back();
+      if (trial_cap >= maximum_valence_work_unit_atoms) {
+        break;
+      }
+      trial_cap = std::min(maximum_valence_work_unit_atoms, std::max(trial_cap * 2, minimum_valence_work_unit_atoms));
+    }
+    if (!made_progress) {
+      rtErr("Unable to partition atom " + std::to_string(fua_idx) +
+            " and its valence/constraint dependency halo into a ValenceWorkUnit even at "
+            "maximum_valence_work_unit_atoms (" +
+            std::to_string(maximum_valence_work_unit_atoms) + ").", "buildValenceWorkUnits");
+    }
   }
   
   // Loop once more over the update list and construct the atom movement list.  The movement list

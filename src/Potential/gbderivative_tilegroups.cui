@@ -352,9 +352,9 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
         const TCALC dy       = o_ycrd - t_ycrd;
         const TCALC dz       = o_zcrd - t_zcrd;
         const TCALC r2       = (dx * dx) + (dy * dy) + (dz * dz);
-        const TCALC invr2    = (TCALC)(1.0) / r2;
+        const TCALC invr2    = (r2 > (TCALC)(1.0e-12)) ? ((TCALC)(1.0) / r2) : (TCALC)(0.0);
         const TCALC invr     = SQRT_FUNC(invr2);
-        const TCALC r        = r2 * invr;
+        const TCALC r        = (r2 > (TCALC)(1.0e-12)) ? (r2 * invr) : SQRT_FUNC(r2);
 
         // First computation: atom I -> atom J
         const TCALC sj = o_screen * o_rad;
@@ -391,9 +391,17 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
                                      (invr3 * LOG_FUNC(t_rad * temp1)));
         }
         else if (t_rad < sj) {
-          const TCALC temp1  = (TCALC)(1.0) / (r2 - sj2);
-          datmpi = (TCALC)(-0.5) * ((sj * invr2 * temp1) - ((TCALC)(2.0) * sj * temp1 * temp1) -
-                                    ((TCALC)(0.5) * invr2 * invr * LOG_FUNC((sj - r) / (sj + r))));
+          if (r2 < (TCALC)(0.01) * sj2) {
+            const TCALC inv_sj2 = (TCALC)(1.0) / sj2;
+            const TCALC u2 = r2 * inv_sj2;
+            datmpi = (inv_sj2 / sj) * (((TCALC)(4.0 / 3.0)) + u2 * (((TCALC)(12.0 / 5.0)) +
+                     u2 * (((TCALC)(24.0 / 7.0)) + u2 * ((TCALC)(40.0 / 9.0)))));
+          }
+          else {
+            const TCALC temp1  = (TCALC)(1.0) / (r2 - sj2);
+            datmpi = (TCALC)(-0.5) * ((sj * invr2 * temp1) - ((TCALC)(2.0) * sj * temp1 * temp1) -
+                                      ((TCALC)(0.5) * invr2 * invr * LOG_FUNC((sj - r) / (sj + r))));
+          }
         }
         else {
           datmpi = (TCALC)(0.0);
@@ -433,9 +441,17 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
                                      (invr3 * LOG_FUNC(o_rad * temp1)));
         }
         else if (o_rad < si) {
-          const TCALC temp1  = (TCALC)(1.0) / (r2 - si2);
-          datmpj = (TCALC)(-0.5) * ((si * invr2 * temp1) - ((TCALC)(2.0) * si * temp1 * temp1) -
-                                    ((TCALC)(0.5) * invr2 * invr * LOG_FUNC((si - r) / (si + r))));
+          if (r2 < (TCALC)(0.01) * si2) {
+            const TCALC inv_si2 = (TCALC)(1.0) / si2;
+            const TCALC u2 = r2 * inv_si2;
+            datmpj = (inv_si2 / si) * (((TCALC)(4.0 / 3.0)) + u2 * (((TCALC)(12.0 / 5.0)) +
+                     u2 * (((TCALC)(24.0 / 7.0)) + u2 * ((TCALC)(40.0 / 9.0)))));
+          }
+          else {
+            const TCALC temp1  = (TCALC)(1.0) / (r2 - si2);
+            datmpj = (TCALC)(-0.5) * ((si * invr2 * temp1) - ((TCALC)(2.0) * si * temp1 * temp1) -
+                                      ((TCALC)(0.5) * invr2 * invr * LOG_FUNC((si - r) / (si + r))));
+          }
         }
         else {
           datmpj = (TCALC)(0.0);
@@ -445,7 +461,8 @@ KERNEL_NAME(const SyNonbondedKit<TCALC, TCALC2> poly_nbk, MMControlKit<TCALC> ct
 #ifdef DO_NECK_CORRECTION
         const int t_neck_idx = sh_neck_idx[read_idx];
         const int o_neck_idx = SHFL(t_neck_idx, crd_src_lane);
-        if (r < t_rad + o_rad + ((TCALC)(2.0) * poly_nbk.gb_offset) + poly_nbk.gb_neckcut &&
+        if (r > (TCALC)(1.0e-6) &&
+            r < t_rad + o_rad + ((TCALC)(2.0) * poly_nbk.gb_offset) + poly_nbk.gb_neckcut &&
             t_neck_idx >= 0 && o_neck_idx >= 0) {
 
           // First computation: atom I -> atom J

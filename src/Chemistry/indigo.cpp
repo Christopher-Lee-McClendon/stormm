@@ -1304,6 +1304,30 @@ IndigoTable::IndigoTable(const AtomGraph *ag_in, const int molecule_index,
   // if atoms that the scoring function does not cover are encountered.
   const ChemicalDetailsKit cdk = ag_pointer->getChemicalDetailsKit();
   const int2 mol_limits = ag_pointer->getMoleculeLimits(molecule_index);
+  if (mol_limits.y - mol_limits.x == 1) {
+    const int iatom0 = cdk.mol_contents[mol_limits.x];
+    const int iz0 = cdk.z_numbers[iatom0];
+    if (iz0 > 0 &&
+        !(iz0 ==  1 || iz0 ==  2 || iz0 ==  3 || iz0 ==  6 || iz0 ==  7 || iz0 ==  8 ||
+          iz0 ==  9 || iz0 == 10 || iz0 == 11 || iz0 == 15 || iz0 == 16 || iz0 == 17 ||
+          iz0 == 18 || iz0 == 19 || iz0 == 35 || iz0 == 53)) {
+      atom_count = 1;
+      bond_count = 0;
+      net_charge = static_cast<int>(round(sum<double>(ag_in->getPartialCharge<double>(mol_limits.x,
+                                                                                      mol_limits.y))));
+      real_atom_map.push_back(iatom0);
+      valence_electrons.push_back(0);
+      atom_connect_bounds = {0, 0};
+      ground_state_energy = 0.0;
+      ground_state_formal_charges.assign(1, static_cast<double>(net_charge));
+      ground_state_bond_orders.clear();
+      ground_state_free_electrons.assign(1, 0.0);
+      zerok_formal_charges.assign(1, static_cast<double>(net_charge));
+      zerok_bond_orders.clear();
+      zerok_free_electrons.assign(1, 0.0);
+      return;
+    }
+  }
   std::vector<int> ag_atom_idx_map(cdk.natom, -1);
   int j = 0;
   for (int i = mol_limits.x; i < mol_limits.y; i++) {
@@ -1567,6 +1591,25 @@ IndigoTable::IndigoTable(const AtomGraph *ag_in, const int molecule_index,
     mutable_fragments.push_back(IndigoFragment(proto_fragments[i], atom_centers));
   }
   fragment_count = mutable_fragments.size();
+
+  // Hybrid alchemical topologies (dual Unique_A + Unique_B branches sharing a Core scaffold)
+  // can contain atom centers that are individually viable yet admit zero joint classical Lewis
+  // structures across the combined fragment.  Exit cleanly with zeroed Lewis arrays just as the
+  // atom-viability guard above does, avoiding out-of-bounds access into empty q_options.
+  bool all_fragments_viable = true;
+  for (int i = 0; i < fragment_count; i++) {
+    all_fragments_viable = (all_fragments_viable && mutable_fragments[i].getStateCount() > 0);
+  }
+  if (all_fragments_viable == false) {
+    ground_state_energy = 0.0;
+    ground_state_formal_charges.resize(atom_count, 0.0);
+    ground_state_bond_orders.resize(bond_count, 0.0);
+    ground_state_free_electrons.resize(atom_count, 0.0);
+    zerok_formal_charges.resize(atom_count, 0.0);
+    zerok_bond_orders.resize(bond_count, 0.0);
+    zerok_free_electrons.resize(atom_count, 0.0);
+    return;
+  }
 
   // Make an initial pass to cull fragment states that exceed the ground state energy for any
   // given charge state.

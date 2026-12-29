@@ -236,7 +236,8 @@ std::vector<double> pmeGreensFunction(ConvolutionWriter<T, T2> *cvolw,
     switch (pmigr.theme) {
     case NonbondedTheme::ELECTROSTATIC:
       for (int pos = 0; pos < cvolw->system_count; pos++) {
-        add(scw, StateVariable::ELECTROSTATIC, static_cast<llint>(result[pos] * scw->nrg_scale_lf),
+        const double qq_total = result[pos] + static_cast<double>(cvolw->self_ecorr[pos]);
+        add(scw, StateVariable::ELECTROSTATIC, static_cast<llint>(qq_total * scw->nrg_scale_lf),
             pos);
       }
       break;

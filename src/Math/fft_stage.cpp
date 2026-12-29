@@ -871,6 +871,13 @@ void FFTStage::forwardFFT() {
       break;
     case PrecisionModel::SINGLE:
 #  ifdef STORMM_USE_CUDA
+      {
+        const cudaError_t pre_cufft_err = cudaGetLastError();
+        if (pre_cufft_err != cudaSuccess) {
+          rtErr("CUDA error prior to cufftExec in forwardFFT: " +
+                std::string(cudaGetErrorString(pre_cufft_err)), "FFTStage", "forwardFFT");
+        }
+      }
       if (f_signal != nullptr) {
         const cufftResult event = cufftExecR2C(forward_plan, f_signal,
                                                reinterpret_cast<cufftComplex*>(c_frequency));

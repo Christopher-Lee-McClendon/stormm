@@ -98,6 +98,9 @@ UserSettings::UserSettings(const CommandLineParser &clip,
   if (t_nml->hasKeyword("-r_kind") && t_nml->getKeywordStatus("-r_kind") == user_spec) {
     r_kind = translateCoordinateFileKind(t_nml->getStringValue("-r_kind"));
   }
+  if (t_nml->hasKeyword("-warn") && t_nml->getBoolValue("-warn")) {
+    policy = ExceptionResponse::WARN;
+  }
   if (t_nml->hasKeyword("-except") && t_nml->getKeywordStatus("-except") == user_spec) {
     policy = translateExceptionResponse(t_nml->getStringValue("-except"));
   }

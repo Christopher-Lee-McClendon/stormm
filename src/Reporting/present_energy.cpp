@@ -25,6 +25,7 @@ using parse::lowercase;
 using stmath::sum;
 using stmath::colorVectorMask;
 using stmath::elementwiseMultiply;
+using stmath::maxAbsValue;
 using stmath::mean;
 using stmath::variance;
 using stmath::VarianceMethod;
@@ -64,7 +65,9 @@ std::vector<StateVariable> assessEnergyDetails(const ScoreCard &nrg,
       break;
     case UnitCellType::ORTHORHOMBIC:
     case UnitCellType::TRICLINIC:
-      has_prss = true;
+
+      // Pressure is only meaningful if virials were accumulated; no PME kernel does so yet.
+      has_prss = (maxAbsValue(nrg.reportAverageStates(StateVariable::PRESSURE)) > verytiny);
       has_volm = true;
       break;
     }

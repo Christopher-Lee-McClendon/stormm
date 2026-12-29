@@ -368,7 +368,7 @@ Thermostat::Thermostat(const AtomGraphSynthesis *poly_ag, const DynamicsControls
   random_seed = dyncon.getThermostatSeed();
   setRandomCacheDepth(dyncon.getThermostatCacheDepth(), gpu);
   andersen_frequency = dyncon.getAndersenFrequency();
-  langevin_frequency = dyncon.getLangevinFrequency();
+  setLangevinCollisionFrequency(dyncon.getLangevinFrequency());
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1137,6 +1137,8 @@ void Thermostat::upload() {
   sp_final_temperatures.upload();
   random_state_vector_xy.upload();
   random_state_vector_zw.upload();
+  random_cache.upload();
+  sp_random_cache.upload();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1148,6 +1150,8 @@ void Thermostat::download() {
   sp_final_temperatures.download();
   random_state_vector_xy.download();
   random_state_vector_zw.download();
+  random_cache.download();
+  sp_random_cache.download();
 }
 
 //-------------------------------------------------------------------------------------------------
@@ -1464,8 +1468,41 @@ void velocityKickStart(PhaseSpaceSynthesis *poly_ps, const AtomGraphSynthesis *p
 
     // Apply positional constraints
     if (tstw_d.cnst_geom) {
+      const int padded_natom = poly_ps->getPaddedAtomCount();
+      for (int i = 0; i < padded_natom; i++) {
+        poly_psw.xalt[i] = poly_psw.xcrd[i];
+        poly_psw.yalt[i] = poly_psw.ycrd[i];
+        poly_psw.zalt[i] = poly_psw.zcrd[i];
+      }
+      switch (prec) {
+      case PrecisionModel::DOUBLE:
+        for (int i = 0; i < padded_natom; i++) {
+          poly_psw.xalt_ovrf[i] = poly_psw.xcrd_ovrf[i];
+          poly_psw.yalt_ovrf[i] = poly_psw.ycrd_ovrf[i];
+          poly_psw.zalt_ovrf[i] = poly_psw.zcrd_ovrf[i];
+        }
+        break;
+      case PrecisionModel::SINGLE:
+        break;
+      }
       shakePositions(poly_ps, poly_ag, prec, tst->getTimeStep(), tst->getRattleTolerance(),
                      tst->getRattleIterations());
+      for (int i = 0; i < padded_natom; i++) {
+        poly_psw.xcrd[i] = poly_psw.xalt[i];
+        poly_psw.ycrd[i] = poly_psw.yalt[i];
+        poly_psw.zcrd[i] = poly_psw.zalt[i];
+      }
+      switch (prec) {
+      case PrecisionModel::DOUBLE:
+        for (int i = 0; i < padded_natom; i++) {
+          poly_psw.xcrd_ovrf[i] = poly_psw.xalt_ovrf[i];
+          poly_psw.ycrd_ovrf[i] = poly_psw.yalt_ovrf[i];
+          poly_psw.zcrd_ovrf[i] = poly_psw.zalt_ovrf[i];
+        }
+        break;
+      case PrecisionModel::SINGLE:
+        break;
+      }
     }
 
     // Perform the basic velocity reset.

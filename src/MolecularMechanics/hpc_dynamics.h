@@ -10,6 +10,7 @@
 #include "Constants/fixed_precision.h"
 #include "Math/rounding.h"
 #include "MolecularMechanics/mm_controls.h"
+#include "MolecularMechanics/hpc_kinetic.h"
 #include "Namelists/nml_dynamics.h"
 #include "Namelists/nml_pppm.h"
 #include "Namelists/nml_precision.h"
@@ -26,6 +27,7 @@
 #include "Potential/ppitable.h"
 #include "Potential/scorecard.h"
 #include "Potential/tile_manager.h"
+#include "Random/hpc_random.h"
 #include "Reporting/progress_bar.h"
 #include "Reporting/reporting_enumerators.h"
 #include "Structure/structure_enumerators.h"
@@ -86,6 +88,9 @@ using energy::ScoreCardWriter;
 using energy::TileManager;
 using energy::TilePlan;
 using namelist::DynamicsControls;
+using random::fillRandomCache;
+using random::RandomAlgorithm;
+using random::RandomNumberKind;
 using namelist::PPPMControls;
 using namelist::PrecisionControls;
 using namelist::ReportControls;
@@ -123,6 +128,7 @@ using trajectory::MotionSweeper;
 using trajectory::MotionSweepWriter;
 using trajectory::removeMomentum;
 using trajectory::Thermostat;
+using trajectory::ThermostatKind;
 using trajectory::ThermostatWriter;
 using trajectory::TrajectoryKind;
 using trajectory::writeSynthesisFrames;
