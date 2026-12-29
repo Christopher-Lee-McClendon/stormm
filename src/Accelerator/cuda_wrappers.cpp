@@ -1,6 +1,6 @@
 #include <string>
 #ifdef STORMM_USE_HPC
-#  ifdef STORMM_USE_CDUA
+#  if defined(STORMM_USE_CUDA) || defined(STORMM_USE_CDUA)
 #    include <cuda_runtime.h>
 #    include <cufft.h>
 #  endif
@@ -40,21 +40,35 @@ std::string getHpcErrorString(const cufftResult event, const HpcErrorVerbosity s
       return std::string("One or more of the parameters is not a supported size");
     case CUFFT_UNALIGNED_DATA:
       return std::string("The data was not aligned for cuFFT");
+#if !defined(CUFFT_VERSION) || (CUFFT_VERSION < 12000)
     case CUFFT_INCOMPLETE_PARAMETER_LIST:
       return std::string("Missing parameters in call");
+    case CUFFT_PARSE_ERROR:
+      return std::string("Internal plan database error");
+    case CUFFT_LICENSE_ERROR:
+      return std::string("Used in previous versions");
+#endif
     case CUFFT_INVALID_DEVICE:
       return std::string("An invalid GPU index was specified in a descriptor or Execution of a "
                          "plan was on different GPU than plan creation");
-    case CUFFT_PARSE_ERROR:
-      return std::string("Internal plan database error");
     case CUFFT_NO_WORKSPACE:
       return std::string("No workspace has been provided prior to plan execution");
     case CUFFT_NOT_IMPLEMENTED:
       return std::string("Function does not implement functionality for parameters given");
-    case CUFFT_LICENSE_ERROR:
-      return std::string("Used in previous versions");
     case CUFFT_NOT_SUPPORTED:
       return std::string("Operation is not supported for parameters given");
+#if defined(CUFFT_VERSION) && (CUFFT_VERSION >= 12000)
+    case CUFFT_MISSING_DEPENDENCY:
+      return std::string("Missing dependency for cuFFT");
+    case CUFFT_NVRTC_FAILURE:
+      return std::string("NVRTC failure in cuFFT");
+    case CUFFT_NVJITLINK_FAILURE:
+      return std::string("nvJitLink failure in cuFFT");
+    case CUFFT_NVSHMEM_FAILURE:
+      return std::string("NVSHMEM failure in cuFFT");
+#endif
+    default:
+      return std::string("Unknown cuFFT error");
     }
     break;
   case HpcErrorVerbosity::ENUMERATION:
@@ -79,24 +93,38 @@ std::string getHpcErrorString(const cufftResult event, const HpcErrorVerbosity s
       return std::string("CUFFT_INVALID_SIZE");
     case CUFFT_UNALIGNED_DATA:
       return std::string("CUFFT_UNALIGNED_DATA");
+#if !defined(CUFFT_VERSION) || (CUFFT_VERSION < 12000)
     case CUFFT_INCOMPLETE_PARAMETER_LIST:
       return std::string("CUFFT_INCOMPLETE_PARAMETER_LIST");
-    case CUFFT_INVALID_DEVICE:
-      return std::string("CUFFT_INVALID_DEVICE");
     case CUFFT_PARSE_ERROR:
       return std::string("CUFFT_PARSE_ERROR");
+    case CUFFT_LICENSE_ERROR:
+      return std::string("CUFFT_LICENSE_ERROR");
+#endif
+    case CUFFT_INVALID_DEVICE:
+      return std::string("CUFFT_INVALID_DEVICE");
     case CUFFT_NO_WORKSPACE:
       return std::string("CUFFT_NO_WORKSPACE");
     case CUFFT_NOT_IMPLEMENTED:
       return std::string("CUFFT_NOT_IMPLEMENTED");
-    case CUFFT_LICENSE_ERROR:
-      return std::string("CUFFT_LICENSE_ERROR");
     case CUFFT_NOT_SUPPORTED:
       return std::string("CUFFT_NOT_SUPPORTED");
+#if defined(CUFFT_VERSION) && (CUFFT_VERSION >= 12000)
+    case CUFFT_MISSING_DEPENDENCY:
+      return std::string("CUFFT_MISSING_DEPENDENCY");
+    case CUFFT_NVRTC_FAILURE:
+      return std::string("CUFFT_NVRTC_FAILURE");
+    case CUFFT_NVJITLINK_FAILURE:
+      return std::string("CUFFT_NVJITLINK_FAILURE");
+    case CUFFT_NVSHMEM_FAILURE:
+      return std::string("CUFFT_NVSHMEM_FAILURE");
+#endif
+    default:
+      return std::string("CUFFT_UNKNOWN_ERROR");
     }
     break;
   }
-  __builtin_unreachable();
+  return std::string("CUFFT_UNKNOWN_ERROR");
 }
 
 #endif // STORMM_USE_CUDA

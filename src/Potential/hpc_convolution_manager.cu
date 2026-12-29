@@ -44,6 +44,31 @@ using symbols::pi_f;
 #undef TCALC_IS_SINGLE
 #undef TCALC2
 #undef TCALC
+
+//-------------------------------------------------------------------------------------------------
+template <typename T>
+__global__ void __launch_bounds__(small_block_size, 1)
+kAddEwaldSelfEnergy(const T* self_ecorr, const int system_count, ScoreCardWriter scw) {
+  for (int pos = threadIdx.x + (blockIdx.x * blockDim.x); pos < system_count;
+       pos += blockDim.x * gridDim.x) {
+    const size_t elec_idx = (size_t)(StateVariable::ELECTROSTATIC) +
+                            ((size_t)(pos) * (size_t)(scw.data_stride));
+    const llint contrib = __double2ll_rn((double)(self_ecorr[pos]) * scw.nrg_scale_lf);
+    atomicAdd((ullint*)&scw.instantaneous_accumulators[elec_idx], (ullint)(contrib));
+  }
+}
+
+//-------------------------------------------------------------------------------------------------
+template <typename T>
+void addEwaldSelfEnergy(const T* self_ecorr, const int system_count, const PMIGridReader &pmigr,
+                        ScoreCardWriter *scw, const GpuDetails &gpu) {
+  if (scw == nullptr || pmigr.theme != NonbondedTheme::ELECTROSTATIC) {
+    return;
+  }
+  const int nblk = (system_count + small_block_size - 1) / small_block_size;
+  kAddEwaldSelfEnergy<T><<<nblk, small_block_size>>>(self_ecorr, system_count, *scw);
+}
+
 //-------------------------------------------------------------------------------------------------
 void pmeGreensFunction(ConvolutionWriter<double, double2> *cvolw, const PsSynthesisBorders &pssb,
                        const PMIGridReader &pmigr, const GpuDetails &gpu, ScoreCardWriter *scw) {
@@ -84,6 +109,7 @@ void applyConvolution(ConvolutionWriter<double, double2> *cvolw,
   else {
     kdePMEGreensFunction<<<4 * gpu.getSMPCount(), small_block_size>>>(*cvolw, pssb, pmigr, *scw);
   }
+  addEwaldSelfEnergy(cvolw->self_ecorr, cvolw->system_count, pmigr, scw, gpu);
   for (size_t i = 0; i < n_fft; i++) {
     cvolw->fft_ops->at(i).backwardFFT();
   }
@@ -107,6 +133,7 @@ void applyConvolution(ConvolutionWriter<float, float2> *cvolw,
   else {
     kfePMEGreensFunction<<<4 * gpu.getSMPCount(), small_block_size>>>(*cvolw, pssb, pmigr, *scw);
   }
+  addEwaldSelfEnergy(cvolw->self_ecorr, cvolw->system_count, pmigr, scw, gpu);
   for (size_t i = 0; i < n_fft; i++) {
     cvolw->fft_ops->at(i).backwardFFT();
   }
@@ -141,6 +168,7 @@ void applyConvolution(ConvolutionManager *cvol, const PhaseSpaceSynthesis *poly_
           ScoreCardWriter scw = sc->data(HybridTargetLevel::DEVICE);
           kdePMEGreensFunction<<<4 * gpu.getSMPCount(), small_block_size>>>(cvolw, pssb, pmigr,
                                                                             scw);
+          addEwaldSelfEnergy(cvolw.self_ecorr, cvolw.system_count, pmigr, &scw, gpu);
         }
       }
       break;
@@ -154,6 +182,7 @@ void applyConvolution(ConvolutionManager *cvol, const PhaseSpaceSynthesis *poly_
           ScoreCardWriter scw = sc->data(HybridTargetLevel::DEVICE);
           kfePMEGreensFunction<<<4 * gpu.getSMPCount(), small_block_size>>>(cvolw, pssb, pmigr,
                                                                             scw);
+          addEwaldSelfEnergy(cvolw.self_ecorr, cvolw.system_count, pmigr, &scw, gpu);
         }
       }
       break;

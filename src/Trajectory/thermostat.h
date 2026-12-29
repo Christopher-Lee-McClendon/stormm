@@ -686,7 +686,8 @@ public:
   /// \brief Upload the thermostat's data from the host to the HPC device.  Because the GPU is
   ///        used to initialize the vector of random number states (random_sv), this array is
   ///        uploaded and downloaded for synchronization upon initialization.  However, the initial
-  ///        and final temperature arrays covering each atom require explicit upload.
+  ///        and final temperature arrays covering each atom require explicit upload.  The
+  ///        random-number cache is also transferred.
   void upload();
 
   /// \brief Download the thermostat's data from the HPC device to the host.  This is needed to

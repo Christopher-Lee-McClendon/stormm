@@ -1,6 +1,8 @@
 // -*-c++-*-
+#include <cmath>
 #include "copyright.h"
 #include "Accelerator/hybrid.h"
+#include "Constants/hpc_bounds.h"
 #include "Constants/symbol_values.h"
 #include "Potential/energy_enumerators.h"
 #include "hpc_kinetic.h"
@@ -39,6 +41,30 @@ void launchTemperatureComputation(const AtomGraphSynthesis &poly_ag, ScoreCardWr
                                                       poly_ag.getDegreesOfFreedom();
   const int* dof_ptr = system_dof.data(HybridTargetLevel::DEVICE);
   kComputeTemperature<<<gpu.getSMPCount(), large_block_size>>>(dof_ptr, *scw);
+}
+
+/// \brief Simple kernel for recording the unit cell volume of each system, as implied by the
+///        inverse box-space transformation matrix, in the energy tracking object.
+///
+/// \param pssb  System borders and box transformations
+/// \param scw   Writeable abstract of the energy tracking object
+__global__ __launch_bounds__(large_block_size, 1)
+void kComputeVolume(const PsSynthesisBorders pssb, ScoreCardWriter scw) {
+  const int xfrm_stride = ((9 + warp_size_int - 1) / warp_size_int) * warp_size_int;
+  int pos = threadIdx.x + (blockIdx.x * blockDim.x);
+  while (pos < scw.system_count) {
+    const size_t mtrx_ofs = static_cast<size_t>(xfrm_stride) * static_cast<size_t>(pos);
+    const double vol = pssb.invu[mtrx_ofs] * pssb.invu[mtrx_ofs + 4] * pssb.invu[mtrx_ofs + 8];
+    const size_t write_idx = (scw.data_stride * pos) + (int)(StateVariable::VOLUME);
+    scw.instantaneous_accumulators[write_idx] = __double2ll_rn(fabs(vol) * scw.nrg_scale_lf);
+    pos += (blockDim.x * gridDim.x);
+  }
+}
+
+//-------------------------------------------------------------------------------------------------
+void launchVolumeComputation(const PsSynthesisBorders &pssb, ScoreCardWriter *scw,
+                             const GpuDetails &gpu) {
+  kComputeVolume<<<gpu.getSMPCount(), large_block_size>>>(pssb, *scw);
 }
 
 } // namespace mm

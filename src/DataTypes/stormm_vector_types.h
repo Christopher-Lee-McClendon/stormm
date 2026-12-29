@@ -9,6 +9,7 @@
 #include <vector>
 #ifdef STORMM_USE_HPC
 #  ifdef STORMM_USE_CUDA
+#    include <cuda_runtime_api.h>
 #    include <vector_types.h>
 #    include <cufft.h>
 #  endif
@@ -256,13 +257,18 @@ typedef __declspec(align(16)) struct ulonglong4_16a_base {
 // nomenclature hard-wired into the code base (e.g. double4_16a, rather than double4).  In other
 // HPC languages and even prior versions of CUDA, these aligned types may not be defined, but
 // their primitive names are more likely to be available.  Revert to those names in such cases.
-#  if (CUDART_VERSION < 13000)
+#  if defined(STORMM_USE_CUDA)
+#    if (CUDART_VERSION < 13000)
 typedef double4 double4_16a;
 typedef longlong4 longlong4_16a;
 typedef ulonglong4 ulonglong4_16a;
+#    else
+using ::double4_16a;
+using ::longlong4_16a;
+using ::ulonglong4_16a;
+#    endif
 #  else 
-#    ifndef __CUDACC__
-#      if defined(__linux__) || defined(__unix) || defined(__unix__)
+#    if defined(__linux__) || defined(__unix) || defined(__unix__)
 typedef struct double4_16a_base {
   double x;
   double y;
@@ -283,7 +289,7 @@ typedef struct ulonglong4_16a_base {
   unsigned long long int z;
   unsigned long long int w;
 } __attribute__((aligned(16))) ulonglong4_16a;
-#      elif defined(__APPLE__) || defined(__MACH__)
+#    elif defined(__APPLE__) || defined(__MACH__)
 typedef struct double4_16a_base {
   double x;
   double y;
@@ -304,7 +310,7 @@ typedef struct ulonglong4_16a_base {
   unsigned long long int z;
   unsigned long long int w;
 } __attribute__((aligned(16))) ulonglong4_16a;
-#      elif defined(_WIN32) || defined(_WIN64) || defined(__CYGWIN__)
+#    elif defined(_WIN32) || defined(_WIN64) || defined(__CYGWIN__)
 typedef __declspec(align(16)) struct double4_16a_base {
   double x;
   double y;
@@ -325,9 +331,8 @@ typedef __declspec(align(16)) struct ulonglong4_16a_base {
   unsigned long long int z;
   unsigned long long int w;
 } ulonglong4_16a;
-#      endif // Various operating system cases
-#    endif // CUDA compiler is not in use
-#  endif // CUDART_VERSION < 13000
+#    endif // Various operating system cases
+#  endif // STORMM_USE_CUDA
 #endif // STORMM_USE_HPC
 
 // Type definitions for consistent nomenclature
@@ -646,11 +651,9 @@ using data_types::ushort2;
 using data_types::ushort3;
 using data_types::ushort4;
 #else // STORMM_USE_HPC
-#  if (!defined(__CUDACC__)) || (CUDART_VERSION < 13000)
 using data_types::double4_16a;
 using data_types::longlong4_16a;
 using data_types::ulonglong4_16a;
-#  endif
 #endif // STORMM_USE_HPC
 
 // Alternate type definitions need to be carried through regardless of HPC compilation

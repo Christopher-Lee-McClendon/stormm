@@ -108,7 +108,7 @@ int main(int argc, const char* argv[]) {
   clip.addStandardApplicationInputs();
   const std::vector<std::string> my_namelists = { "&files", "&minimize", "&dynamics", "&remd",
                                                   "&restraint", "&solvent", "&random", "&report",
-                                                  "&precision", "&debug", "&analysis" };
+                                                  "&precision", "&pppm", "&debug", "&analysis" };
   clip.addControlBlocks(my_namelists);
   if (displayNamelistHelp(argc, argv, my_namelists) && clip.doesProgramExitOnHelp()) {
     return 0;

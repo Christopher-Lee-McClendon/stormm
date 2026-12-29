@@ -644,7 +644,7 @@ ScoreCard launchDynamics(const AtomGraphSynthesis &poly_ag, PhaseSpaceSynthesis 
   // non-templated kernels for valence and nonbonded interactions as well as particle migration.
   lem.upload();
   nrg_tab.upload();
-  tst.uploadPartitions();
+  tst.upload();
   mos.uploadAll();
   const int ntpr   = dyncon.getDiagnosticPrintFrequency();
   const int nframe = (roundUp(dyncon.getStepCount(), ntpr) / ntpr) + 1;

@@ -552,7 +552,8 @@ SystemCache::SystemCache(const FilesControls &fcon, const std::vector<RestraintC
     bool topology_ok = false;
     if (top_idx >= current_topology_holdings.size()) {
       try {
-        topology_cache.push_back(AtomGraph(sysvec[i].getTopologyFileName()));
+        extendTopologyList(&topology_cache, sysvec[i].getTopologyFileName(), dyncon, policy,
+                           "SystemCache");
         current_topology_holdings.push_back(sysvec[i].getTopologyFileName());
         top_idx = topology_cache.size() - 1LLU;
         topology_ok = true;

@@ -241,6 +241,25 @@ void launchDynamics(PhaseSpaceSynthesis *poly_ps, Condensate *staging_zone,
       mos->updateCyclePosition();
     }
 
+    // If the thermostat requires random numbers, replenish the cache when the current layer
+    // has expired.
+    if (step_idx > 0 && d_tstw.depth > 0 && (step_idx % d_tstw.depth == 0)) {
+      if (tst->getKind() == ThermostatKind::LANGEVIN) {
+        switch (d_tstw.rng_mode) {
+        case PrecisionModel::DOUBLE:
+          fillRandomCache(d_tstw.state_xy, d_tstw.state_zw, d_tstw.cache, d_tstw.padded_natom,
+                          d_tstw.depth * 3, RandomAlgorithm::XOSHIRO_256PP,
+                          RandomNumberKind::GAUSSIAN, 0, d_tstw.natom, gpu);
+          break;
+        case PrecisionModel::SINGLE:
+          fillRandomCache(f_tstw.state_xy, f_tstw.state_zw, f_tstw.sp_cache, f_tstw.padded_natom,
+                          f_tstw.depth * 3, RandomAlgorithm::XOSHIRO_256PP,
+                          RandomNumberKind::GAUSSIAN, 0, f_tstw.natom, gpu);
+          break;
+        }
+      }
+    }
+
     // Initialize energy accumulators if needed.  Set pointers to the appropriate molecular
     // mechanics control objects for either precision model.  On energy-yielding steps, a pointer
     // to the energy tracking object's device-facing abstract will be included.  On all other
@@ -344,7 +363,7 @@ void launchDynamics(PhaseSpaceSynthesis *poly_ps, Condensate *staging_zone,
         launchPMIGridRealConversion(&pm_wrt, pm_acc, gpu);
         break;
       }
-      applyConvolution(&d_cvolw, *borders_ptr, pm_rdr, gpu, &scw);
+      applyConvolution(&d_cvolw, *borders_ptr, pm_rdr, gpu, scw_ptr);
       launchGenForceGatheringKernel(v_cgw_ptr, pm_rdr, ct_tmat, *borders_ptr, dpoly_nbk,
                                     fintrp_lp);
       break;
@@ -369,7 +388,7 @@ void launchDynamics(PhaseSpaceSynthesis *poly_ps, Condensate *staging_zone,
         launchPMIGridRealConversion(&pm_wrt, pm_acc, gpu);
         break;
       }
-      applyConvolution(&f_cvolw, *borders_ptr, pm_rdr, gpu, &scw);
+      applyConvolution(&f_cvolw, *borders_ptr, pm_rdr, gpu, scw_ptr);
       launchGenForceGatheringKernel(v_cgw_ptr, pm_rdr, ct_tmat, *borders_ptr, fpoly_nbk,
                                     fintrp_lp);
       break;
@@ -554,6 +573,8 @@ void launchDynamics(PhaseSpaceSynthesis *poly_ps, Condensate *staging_zone,
       d_ctrl_fe.step += 1;
       f_ctrl_fe.step += 1;
       mmctrl_fe->incrementStep();
+      launchTemperatureComputation(poly_ag, &scw, d_tstw.cnst_geom, gpu);
+      launchVolumeComputation(*borders_ptr, &scw, gpu);
       sc->commit(devc, gpu);
       sc->incrementSampleCount();
 

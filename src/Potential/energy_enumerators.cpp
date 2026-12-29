@@ -492,6 +492,7 @@ QMapMethod translateQMapMethod(const std::string &input) {
     return QMapMethod::ACC_SHARED;
   }
   else if (strcmpCased(input, std::string("general_purpose"), CaseSensitivity::NO) ||
+           strcmpCased(input, std::string("general"), CaseSensitivity::NO) ||
            strcmpCased(input, std::string("global_cache"), CaseSensitivity::NO) ||
            strcmpCased(input, std::string("use_l2"), CaseSensitivity::NO)) {
     return QMapMethod::GENERAL_PURPOSE;           

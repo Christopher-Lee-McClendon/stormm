@@ -376,6 +376,11 @@ void CommandLineParser::addStandardApplicationInputs(const std::vector<std::stri
                       "(this may be passed down to other control blocks at the discretion of the "
                       "program's developer)");
     }
+    else if (nonamb_keys[i] == "-warn") {
+      cli_nml.addKeyword("-warn", NamelistType::BOOLEAN);
+      cli_nml.addHelp("-warn", "Set exception response policy to WARN instead of DIE (shorthand "
+                      "for '-except warn').");
+    }
     else {
       switch (policy) {
       case ExceptionResponse::DIE:
@@ -401,7 +406,8 @@ void CommandLineParser::addStandardApplicationInputs(const char* key_a, const ch
 //-------------------------------------------------------------------------------------------------
 void CommandLineParser::addStandardApplicationInputs() {
   addStandardAmberInputs({ "-i", "-ig_seed", "-p", "-c", "-o", "-O", "-x" });
-  addStandardApplicationInputs({ "-t", "-a", "-c_kind", "-x_kind", "-r_kind", "-except" });
+  addStandardApplicationInputs({ "-t", "-a", "-c_kind", "-x_kind", "-r_kind", "-except",
+                                 "-warn" });
 }
 
 //-------------------------------------------------------------------------------------------------

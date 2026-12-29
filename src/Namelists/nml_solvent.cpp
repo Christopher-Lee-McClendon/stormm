@@ -52,7 +52,7 @@ SolventControls::SolventControls(const TextFile &tf, int *start_line, bool *foun
   // If the radius set is unspecified, there are Generalized Born solvent models that demand a
   // particular set of radii, and others that will do best with a default set.  Make the choice for
   // the user if there is no specification.
-  if (t_nml.getKeywordStatus("pbradii") == InputStatus::MISSING) {
+  if (t_nml.getKeywordStatus("pbradii") != InputStatus::USER_SPECIFIED) {
     switch (gb_style) {
     case ImplicitSolventModel::NONE:
       pb_radii = AtomicRadiusSet::NONE;

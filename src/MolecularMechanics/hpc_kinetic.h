@@ -7,6 +7,7 @@
 #include "Potential/scorecard.h"
 #include "Trajectory/thermostat.h"
 #include "Synthesis/atomgraph_synthesis.h"
+#include "Synthesis/phasespace_synthesis.h"
 
 namespace stormm {
 namespace mm {
@@ -14,6 +15,7 @@ namespace mm {
 using card::GpuDetails;
 using energy::ScoreCardWriter;
 using synthesis::AtomGraphSynthesis;
+using synthesis::PsSynthesisBorders;
 
 /// \brief Evaluate the temperautre for a synthesis of systems.  It is expected that kinetic
 ///        energies for all systems have already been computed.
@@ -32,6 +34,15 @@ using synthesis::AtomGraphSynthesis;
 ///                         needed.
 void launchTemperatureComputation(const AtomGraphSynthesis &poly_ag, ScoreCardWriter *scw,
                                   const bool use_constraints, const GpuDetails &gpu);
+
+/// \brief Record the unit cell volume of each system in the energy tracking object (VOLUME state
+///        variable, stored in the same fixed-precision format as energies).
+///
+/// \param pssb  System borders and box transformations, taken at the device level
+/// \param scw   Writeable abstract of the energy tracking object, with device pointers
+/// \param gpu   Details of the GPU that will carry out the calculation
+void launchVolumeComputation(const PsSynthesisBorders &pssb, ScoreCardWriter *scw,
+                             const GpuDetails &gpu);
 
 } // namespace mm
 } // namespace stormm

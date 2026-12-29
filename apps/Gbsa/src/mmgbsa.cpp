@@ -135,7 +135,7 @@ int main(int argc, const char* argv[]) {
   // Take in the user input from the input file.  Immediately test for valid inputs.
   const UserSettings ui(clip, { "-pe", "-ce", "-rg" });
   FilesControls ficon = ui.getFilesNamelistInfo();
-  const ExceptionResponse policy = translateExceptionResponse(t_nml->getStringValue("-except"));
+  const ExceptionResponse policy = ui.getExceptionBehavior();
   const PrintSituation prnt_protocol = t_nml->getBoolValue("-O") ? PrintSituation::OVERWRITE :
                                                                    PrintSituation::OPEN_NEW;
   int start_line = 0;
@@ -208,7 +208,9 @@ int main(int argc, const char* argv[]) {
   StaticExclusionMaskSynthesis poly_sems(sandbox.getUniqueTopologies(),
                                          sandbox.getMasterTopologyIndices());
   const NeckGeneralizedBornTable ngb_tab;
-  poly_ag.setImplicitSolventModel(solvcon.getImplicitSolventModel(), ngb_tab);
+  poly_ag.setImplicitSolventModel(solvcon.getImplicitSolventModel(), ngb_tab,
+                                  solvcon.getPBRadiiSet(), solvcon.getExternalDielectric(),
+                                  solvcon.getSaltConcentration(), policy);
   InitializationTask init_task;
   switch (poly_ag.getImplicitSolventModel()) {
   case ImplicitSolventModel::NONE:

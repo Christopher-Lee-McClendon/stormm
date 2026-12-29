@@ -87,6 +87,7 @@ ConvolutionManager::ConvolutionManager(const PMIGrid *pmig_in, const double ewal
     }
     qself_i *= -poly_ag_ptr->getCoulombConstant() * ewald_coefficient / sqrt(pi);
     self_ecorr.putHost(qself_i, i);
+    sp_self_ecorr.putHost(static_cast<float>(qself_i), i);
     std::vector<double> ba = pmeLoadBPrefactor(ordr, i_gdims.x);
     const std::vector<double> bb = pmeLoadBPrefactor(ordr, i_gdims.y);
     const std::vector<double> bc = pmeLoadBPrefactor(ordr, i_gdims.z);

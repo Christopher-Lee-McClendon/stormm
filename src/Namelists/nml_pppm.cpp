@@ -60,6 +60,7 @@ PPPMControls::PPPMControls(const TextFile &tf, int *start_line, bool *found_nml,
   t_nml.assignVariable(&cutoff, "cut");
   t_nml.assignVariable(&dsum_tol, "dsum_tol");
   t_nml.assignVariable(&mesh_ticks, "mesh_ticks");
+  const double user_ew_coeff = ewald_coefficient;
 
   // Sort out the cutoff, direct sum tolerance, and Ewald coefficient based on what may or may
   // not have been user-specified.
@@ -91,17 +92,17 @@ PPPMControls::PPPMControls(const TextFile &tf, int *start_line, bool *found_nml,
         // direct sum tolerance will win.  If the specified value of the direct sum tolerance
         // is in conflict with the Ewald coefficient, refer to the policy to decide whether to
         // raise an exception.
-        if (fabs(ewaldCoefficient(cutoff, dsum_tol) - ewald_coefficient) > 1.0e-5) {
+        if (fabs(ewaldCoefficient(cutoff, dsum_tol) - user_ew_coeff) > 1.0e-5) {
           switch (policy) {
           case ExceptionResponse::DIE:
             rtErr("The specified Ewald coefficient (" +
-                  realToString(ewald_coefficient, 9, 6, NumberFormat::STANDARD_REAL) +
+                  realToString(user_ew_coeff, 9, 6, NumberFormat::STANDARD_REAL) +
                   ") is in conflict with the specified direct sum tolerance (" +
                   realToString(dsum_tol, 9, 6, NumberFormat::STANDARD_REAL) + ").",
                   "PPPMControls");
           case ExceptionResponse::WARN:
             rtWarn("The specified Ewald coefficient (" +
-                   realToString(ewald_coefficient, 9, 6, NumberFormat::STANDARD_REAL) +
+                   realToString(user_ew_coeff, 9, 6, NumberFormat::STANDARD_REAL) +
                    ") is in conflict with the specified direct sum tolerance (" +
                    realToString(dsum_tol, 9, 6, NumberFormat::STANDARD_REAL) +
                    ").  In such case, the direct sum tolerance supercedes the Ewald coefficient "
@@ -119,6 +120,7 @@ PPPMControls::PPPMControls(const TextFile &tf, int *start_line, bool *found_nml,
       break;
     case InputStatus::DEFAULT:
     case InputStatus::MISSING:
+      ewald_coefficient = user_ew_coeff;
       dsum_tol = recoverDirectSumTolerance(cutoff, ewald_coefficient);
       break;
     }
@@ -129,6 +131,7 @@ PPPMControls::PPPMControls(const TextFile &tf, int *start_line, bool *found_nml,
   }
   setStrategy(t_nml.getStringValue("accuracy"));
   setVdwSummation(t_nml.getStringValue("vdw_tail"));
+  setDensityMappingMethod(t_nml.getStringValue("density_mapping"));
 
   // Immediately apply the new strategy.  A PMIStrategy is only valid when the object is created
   // with this constructor.  The original &pppm namelist will be referenced to see what was or
@@ -763,6 +766,10 @@ NamelistEmulator pppmInput(const TextFile &tf, int *start_line, bool *found,
                 "mesh, exclusive to GPU operations.  Choices include \"acc_shared\" (generally "
                 "faster) or \"general\", both yielding results equivalent to within a tolerance "
                 "determined by the machine precision.");
+
+  // Search the input file, read the namelist if it can be found, and update the current line
+  // for subsequent calls to this function or other namelists.
+  *start_line = readNamelist(tf, &t_nml, *start_line, wrap, tf.getLineCount(), found);
   return t_nml;
 }
 

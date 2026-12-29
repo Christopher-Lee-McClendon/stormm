@@ -19,6 +19,7 @@ endif()
 project(stormm LANGUAGES CXX)
 project(stormm VERSION 0.1)
 string(TOUPPER ${PROJECT_NAME} PROJECT_NAME_UPPER)
+find_package(Threads REQUIRED)
 
 # --- macOS: ensure C++ standard library headers (<string>, <cmath>, etc.) can be found ---
 # On Apple Silicon/Intel Macs, the compiler must use the macOS SDK sysroot. If CMAKE_OSX_SYSROOT
@@ -446,11 +447,21 @@ endif()
 # 2. Free memory after CPU compilation
 # 3. Reuse the compiled objects in the final library
 add_library(${PROJECT_NAME}_cpu_objects OBJECT ${STORMM_CPU_SOURCES})
-target_include_directories(${PROJECT_NAME}_cpu_objects
-    PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src>
-    $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
-)
+if(STORMM_ENABLE_CUDA)
+    target_include_directories(${PROJECT_NAME}_cpu_objects
+        PUBLIC
+        ${CUDAToolkit_INCLUDE_DIRS}
+        ${CMAKE_CUDA_TOOLKIT_INCLUDE_DIRECTORIES}
+        $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src>
+        $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+    )
+else()
+    target_include_directories(${PROJECT_NAME}_cpu_objects
+        PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/src>
+        $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+    )
+endif()
 
 if(STORMM_ENABLE_RDKIT)
     target_link_libraries(${PROJECT_NAME}_cpu_objects PUBLIC RDKit::SmilesParse)
@@ -523,7 +534,7 @@ if(STORMM_ENABLE_CUDA)
     # Ensure final linking waits for all compilation
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_cuda_complete)
     
-    target_link_libraries(${PROJECT_NAME} PUBLIC ${STORMM_CUDA_LIBS})
+    target_link_libraries(${PROJECT_NAME} PUBLIC ${STORMM_CUDA_LIBS} Threads::Threads m)
 else()
     # CPU-only build
     target_sources(${PROJECT_NAME}
@@ -531,6 +542,7 @@ else()
         $<TARGET_OBJECTS:${PROJECT_NAME}_cpu_objects>
     )
     add_dependencies(${PROJECT_NAME} ${PROJECT_NAME}_cpu_complete)
+    target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads m)
 endif()
 
 # Add include directories to main library
