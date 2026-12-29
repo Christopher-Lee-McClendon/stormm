@@ -1111,17 +1111,20 @@ void ChemicalFeatures::traceTopologicalRings(const NonbondedKit<double> &nbk,
     max_tree_depth -= (prospective_tree_size > max_fused_ring_tree_size);
     
     // Reallocate the tree search arrays if more memory is needed
-    if (static_cast<size_t>(prospective_tree_size) > tree_positions.size()) {
-      tree_positions.resize(prospective_tree_size);
+    const size_t init_cap = std::max(links.size(),
+                                     std::max(static_cast<size_t>(prospective_tree_size),
+                                              all_branch_atoms.size() / std::max(1, max_branches)));
+    if (tree_positions.size() < init_cap) {
+      tree_positions.resize(init_cap, -1);
     }
-    if (static_cast<size_t>(prospective_tree_size) > links.size()) {
-      links.resize(prospective_tree_size);
+    if (links.size() < init_cap) {
+      links.resize(init_cap);
     }
-    if (static_cast<size_t>(prospective_tree_size * max_branches) > all_branch_atoms.size()) {
-      all_branch_atoms.resize(prospective_tree_size * max_branches);
-      for (int i = 0; i < prospective_tree_size; i++) {
-        links[i].setBranchPointer(&all_branch_atoms, i, max_branches);
-      }
+    if (all_branch_atoms.size() < init_cap * static_cast<size_t>(max_branches)) {
+      all_branch_atoms.resize(init_cap * static_cast<size_t>(max_branches));
+    }
+    for (size_t i = 0; i < links.size(); i++) {
+      links[i].setBranchPointer(&all_branch_atoms, i, max_branches);
     }
     int n_multi_split = 0;
     for (int j = 1; j < nfused_atoms; j++) {
@@ -1167,6 +1170,20 @@ void ChemicalFeatures::traceTopologicalRings(const NonbondedKit<double> &nbk,
                                   prev_node != -1)));
             }
             if (! found) {
+              if (static_cast<size_t>(node_count) >= links.size() ||
+                  static_cast<size_t>(node_count + 1) * static_cast<size_t>(max_branches) >
+                  all_branch_atoms.size()) {
+                const size_t new_cap = std::max(static_cast<size_t>(node_count + 1) * 2,
+                                                links.size() * 2);
+                links.resize(new_cap);
+                if (tree_positions.size() < new_cap) {
+                  tree_positions.resize(new_cap, -1);
+                }
+                all_branch_atoms.resize(new_cap * static_cast<size_t>(max_branches));
+                for (size_t idx = 0; idx < new_cap; idx++) {
+                  links[idx].setBranchPointer(&all_branch_atoms, idx, max_branches);
+                }
+              }
               links[node_count].addToTree(pos_atom, pos2_atom, layer_count, pos, nbk,
                                           valid_atom_mask);
               node_count++;
@@ -1543,22 +1560,23 @@ void ChemicalFeatures::drawLewisStructures(const ValenceKit<double> &vk,
         continue;
       }
 
-      // Check the bonds
+      // Check uniform topology atom-index offset and bond isomorphism
+      const int atom_offset = (ni_atom > 0) ?
+                              (cdk.mol_contents[j_llim] - cdk.mol_contents[i_llim]) : 0;
       bool bonds_similar = true;
       for (int k = 0; k < ni_atom; k++) {
         const int moli_atom = cdk.mol_contents[i_llim + k];
         const int molj_atom = cdk.mol_contents[j_llim + k];
-        bonds_similar = (bonds_similar &&
+        bonds_similar = (bonds_similar && (molj_atom - moli_atom == atom_offset) &&
                         (vk.bond_asgn_bounds[moli_atom + 1] - vk.bond_asgn_bounds[moli_atom] == 
                          vk.bond_asgn_bounds[molj_atom + 1] - vk.bond_asgn_bounds[molj_atom]));
-        if (bonds_similar) {
-          const int offset = vk.bond_asgn_atoms[vk.bond_asgn_bounds[molj_atom]] -
-                             vk.bond_asgn_atoms[vk.bond_asgn_bounds[moli_atom]];
+        if (bonds_similar &&
+            vk.bond_asgn_bounds[moli_atom + 1] > vk.bond_asgn_bounds[moli_atom]) {
           int jm = vk.bond_asgn_bounds[molj_atom];
           for (int im = vk.bond_asgn_bounds[moli_atom]; im < vk.bond_asgn_bounds[moli_atom + 1];
                im++) {
-              bonds_similar = (bonds_similar &&
-                               vk.bond_asgn_atoms[jm] - vk.bond_asgn_atoms[im] == offset);
+            bonds_similar = (bonds_similar &&
+                             vk.bond_asgn_atoms[jm] - vk.bond_asgn_atoms[im] == atom_offset);
             jm++;
           }
         }
@@ -1569,9 +1587,14 @@ void ChemicalFeatures::drawLewisStructures(const ValenceKit<double> &vk,
       
       // The molecules have been found to be the same.
       mol_index[j].x = nmi;
-      mol_index[j].y = j_llim - i_llim;
-      mol_index[j].z = vk.bond_asgn_terms[vk.bond_asgn_bounds[cdk.mol_contents[j_llim]]] -
-                       vk.bond_asgn_terms[vk.bond_asgn_bounds[cdk.mol_contents[i_llim]]];
+      mol_index[j].y = atom_offset;
+      const int i0_atom = cdk.mol_contents[i_llim];
+      const int j0_atom = cdk.mol_contents[j_llim];
+      mol_index[j].z = (ni_atom > 0 &&
+                        vk.bond_asgn_bounds[i0_atom + 1] > vk.bond_asgn_bounds[i0_atom] &&
+                        vk.bond_asgn_bounds[j0_atom + 1] > vk.bond_asgn_bounds[j0_atom]) ?
+                       (vk.bond_asgn_terms[vk.bond_asgn_bounds[j0_atom]] -
+                        vk.bond_asgn_terms[vk.bond_asgn_bounds[i0_atom]]) : 0;
     }
 
     // Increment the number of molecules

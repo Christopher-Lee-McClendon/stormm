@@ -2353,6 +2353,7 @@ void AtomGraphSynthesis::loadValenceWorkUnits(const int2 vwu_atom_limits) {
   int rangl_nrg_count = 0;
   int rdihe_nrg_count = 0;
   int vwu_count = 0;
+  int max_imported_atoms = 0;
   for (int i = 0; i < system_count; i++) {
     const size_t nvwu = all_vwu[i].size(); 
     for (size_t j = 0LLU; j < nvwu; j++) {
@@ -2360,6 +2361,7 @@ void AtomGraphSynthesis::loadValenceWorkUnits(const int2 vwu_atom_limits) {
       
       // Record the appropriate limits for the present system
       const int ntatom = all_vwu[i][j].getImportedAtomCount();
+      max_imported_atoms = std::max(max_imported_atoms, ntatom);
       const int manip_uints = (ntatom + uint_bit_count_int - 1) / uint_bit_count_int;
       atom_import_count = setVwuAbstractLimits(atom_import_count, vwu_count,
                                                VwuAbstractMap::IMPORT, ntatom);
@@ -2423,6 +2425,19 @@ void AtomGraphSynthesis::loadValenceWorkUnits(const int2 vwu_atom_limits) {
       setVwuAbstractLimits(i, vwu_count, VwuAbstractMap::SYSTEM_ID, 0);
       vwu_count++;
     }
+  }
+  valence_work_unit_size.x = std::max(valence_work_unit_size.x, max_imported_atoms);
+  if (max_imported_atoms > half_valence_work_unit_atoms) {
+    valence_thread_block_size = ValenceKernelSize::XL;
+  }
+  else if (max_imported_atoms > quarter_valence_work_unit_atoms &&
+           (valence_thread_block_size == ValenceKernelSize::SM ||
+            valence_thread_block_size == ValenceKernelSize::MD)) {
+    valence_thread_block_size = ValenceKernelSize::LG;
+  }
+  else if (max_imported_atoms > eighth_valence_work_unit_atoms &&
+           valence_thread_block_size == ValenceKernelSize::SM) {
+    valence_thread_block_size = ValenceKernelSize::MD;
   }
   
   // Allocate instruction arrays in the topological synthesis
